@@ -20,3 +20,14 @@ for (const id of ['goku','garou']) {
     }
   });
 }
+
+test('the original locomotion and martial arts clips are available on the right rigs',()=>{
+  for (const id of ['goku','garou']) {
+    const clips = JSON.parse(readFileSync('assets/'+id+'-clips.json'));
+    const names = new Set(clips.map(clip=>clip.name));
+    const locomotion = id === 'goku' ? ['Stride','Back','Left','Right'] : ['Float','Rest'];
+    for(const motion of locomotion) assert.ok(names.has('Classic'+motion+'_Loop'));
+    for(const name of ['CMU_Shuto','CMU_Oiduki','CMU_Lunge_Punch']) assert.ok(names.has(name));
+    assert.ok(!names.has('Walk_Loop'));
+  }
+});

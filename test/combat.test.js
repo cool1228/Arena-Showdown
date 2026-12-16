@@ -78,3 +78,29 @@ test('a quick strike tap between updates still lands',()=>{
   f.run(.5);
   assert.equal(f.cpu.hp,14100-490);
 });
+
+test('strike chain buffers one late tap and finishes with knockback',()=>{
+  const f=setup();
+  f.strike(true); f.strike(false);
+  f.run(.34);
+  f.strike(true); f.strike(false);
+  f.run(.15);
+  assert.equal(f.hero.action.chain,1);
+  f.strike(true);
+  f.run(.45);
+  assert.equal(f.hero.action.chain,2);
+  f.strike(false);
+  f.run(.4);
+  assert.equal(f.cpu.hp,14100-3*490);
+  assert.ok(f.cpu.pos.x>2);
+});
+
+test('guard interrupts the queued strike without bypassing recovery',()=>{
+  const f=setup();
+  f.strike(true); f.run(.36);
+  f.strike(true); f.strike(false);
+  f.blocking=true;
+  f.run(.3);
+  assert.equal(f.hero.action,null);
+  assert.equal(f.hero.guard,true);
+});

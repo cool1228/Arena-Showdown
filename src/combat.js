@@ -44,12 +44,22 @@ function start(p,name) {
 }
 export function createFight(id, other, pos, target, effect = ()=>{}) {
   const hero = fighter(id,pos), cpu = fighter(other,target);
+  let chain = 0, chainWindow = 0, queuedStrike = false;
+  function beginStrike() {
+    start(hero,'jab');
+    hero.action.chain = chainWindow > 0 ? (chain+1)%3 : 0;
+    chain = hero.action.chain;
+    chainWindow = .79;
+    queuedStrike = false;
+  }
   const fight = {hero,cpu,over:false,warp:false,holding:false,blocking:false,attack:false,
     strike(on) {
       fight.attack=on;
-      if (on && !fight.over && !hero.action && !hero.stun && !fight.blocking) start(hero,'jab');
+      if (!on || fight.over || hero.stun || fight.blocking) return;
+      if (!hero.action) beginStrike();
+      else if (hero.action.name === 'jab' && hero.action.duration - hero.action.t < .14) queuedStrike = true;
     },
-    use, tick, ai:true, release(){ fight.holding = fight.blocking = fight.attack = false; }};
+    use, tick, ai:true, release(){ queuedStrike = false; fight.holding = fight.blocking = fight.attack = false; }};
   let delay = 2.1, turn = 0;
   function use(slot) {
     if (fight.over) return;
@@ -62,6 +72,8 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
     hero.stun = hero.down = 0;
     hero.push = {x:0,z:0};
     hero.cd[slot] = hero.data.cooldowns[slot];
+    chainWindow = 0;
+    queuedStrike = false;
     start(hero,name);
     if (name==='beam') fight.holding = true;
     if (name==='bomb') hero.action.center = {x:target.x,z:target.z};
@@ -125,7 +137,11 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
         effect('serious',p.pos,q.pos);
         hit(p,q,3710,3,1,{breaks:true,slam:true}); break;
       case 'jab':
-        if (d<1.58) hit(p,q,490,.23,.27,melee); break;
+        if (d<1.58) {
+          const finisher = a.chain === 2;
+          hit(p,q,490,finisher ? 1.25 : .12,finisher ? .48 : .27,melee);
+        } else chainWindow = 0;
+        break;
       case 'combo':
         if (d<1.72) hit(p,q,last?690:390,last?1.25:0,last?.55:.29,melee); break;
     }
@@ -178,7 +194,11 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
       p.push.z*=decay;
     }
     hero.guard=fight.blocking && !hero.action && !hero.stun;
-    if (fight.attack) fight.strike(true);
+    chainWindow = Math.max(0,chainWindow-dt);
+    if (hero.stun || hero.guard) {
+      chainWindow = 0;
+      queuedStrike = false;
+    } else if (!hero.action && (fight.attack || queuedStrike)) beginStrike();
     cpu.speed=0;
     if (fight.ai && !cpu.action && !cpu.stun) {
       delay-=dt;

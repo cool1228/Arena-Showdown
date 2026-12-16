@@ -13,6 +13,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { movementInput } from './movement.js';
 import { createFight } from './combat.js';
 import { createHUD } from './hud.js';
+import { createVFX } from './vfx.js';
 import { loadClips, bindClips } from './playback.js';
 import { createUI } from './ui.js';
 
@@ -252,7 +253,7 @@ const garouC = placeCharacter(garou, {
   height: GAROU_HEIGHT, x: FIGHT_HALF_GAP, dir: new THREE.Vector3(-1, 0, 0), turn: TURN_TO_CAM,
 });
 
-garouC.playback = bindClips(garou, garouClips, 'Punch_Enter');
+garouC.playback = bindClips(garou, garouClips, 'ClassicRest_Loop');
 {
   const box = preciseBox(garou);
   groundFeet(garouC, () => box.min.y);
@@ -293,7 +294,7 @@ key.shadow.bias = -0.00025; key.shadow.normalBias = 0.025; key.shadow.radius = 3
 scene.add(key, key.target);
 
 const rimWarm = new THREE.DirectionalLight(0xff7a30, 1.5); rimWarm.position.set(9, 4.5, -8); scene.add(rimWarm);
-const rimCool = new THREE.DirectionalLight(0x5db8ff, 1.4); rimCool.position.set(-9, 5.5, -8); scene.add(rimCool);
+const rimCool = new THREE.DirectionalLight(0x5db8ff, 2.25); rimCool.position.set(-9, 5.5, -8); scene.add(rimCool);
 const fill = new THREE.DirectionalLight(0xffd7ac, 0.28);   fill.position.set(2, 2.5, 11); scene.add(fill);
 const hemi = new THREE.HemisphereLight(0x4a4f9a, 0xff6428, 0.18); scene.add(hemi);
 
@@ -315,7 +316,14 @@ const rt = new THREE.WebGLRenderTarget(W() * PR, H() * PR, { type: THREE.HalfFlo
 const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(PR);
 composer.setSize(W(), H());
-composer.addPass(new RenderPass(scene, camera));
+const vfx = createVFX(renderer,camera);
+class ArenaPass extends RenderPass {
+  render(...args) {
+    super.render(...args);
+    if (fight) vfx.draw();
+  }
+}
+composer.addPass(new ArenaPass(scene, camera));
 
 const gtao = new GTAOPass(scene, camera, W() * PR, H() * PR);
 gtao.output = GTAOPass.OUTPUT.Default;
@@ -336,18 +344,32 @@ composer.addPass(new SMAAPass(W() * PR, H() * PR));
    ────────────────────────────────────────────────────────────── */
 const D2R = Math.PI / 180;
 const _tgt = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30 };
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let impact = 0;
 function versusShot() {
-  const pos = fighters[game.p1].pivot.position;
-  const other = fighters[game.p2].pivot.position;
-  const gap = Math.hypot(pos.x-other.x,pos.z-other.z);
-  const high = fight.hero.action?.name === 'bomb' || fight.hero.action?.name === 'gate';
+  const {hero,cpu} = fight;
+  const pos = hero.pos;
+  const gap = Math.hypot(pos.x-cpu.pos.x,pos.z-cpu.pos.z);
   const narrow = Math.min(1, W() / H());
-  const offset = (2.32 + 1.2 * Math.max(0, 2 - gap)) * narrow;
-  _tgt.pos.copy(pos).addScaledVector(forward, -4.15 - gap * .12).addScaledVector(right, offset);
-  _tgt.pos.y = 2.06;
-  _tgt.look.copy(pos).addScaledVector(forward, gap * .45);
-  _tgt.look.y = high ? 1.28 : .78;
-  _tgt.fov = (high ? 59 : 48) + (1 - narrow) * 22;
+  const close = THREE.MathUtils.smoothstep(2.5-gap, 0, 1.5);
+  const a = hero.action;
+  // Brief profile shot during the windup. Ease back before the hit so
+  // knockback and the direction of movement remain readable.
+  const contact = {bomb:1.58, serious:.96, fission:.42, rush:.99}[a?.name];
+  const progress = contact ? a.t/contact : 0;
+  const shot = reducedMotion.matches || narrow<1 ? 0 :
+    THREE.MathUtils.smoothstep(progress,0,.37)*(1-THREE.MathUtils.smoothstep(progress,.58,.99));
+  const cut = shot * (a?.name==='bomb' || a?.name==='serious' ? 1 : .22);
+  const hover = hero.id === 'garou' && !hero.action && !hero.stun ? Math.min(1,velocity.length()*2) : 0;
+  const side = (1.72 + .78*close) * narrow;
+  const back = 3.38 - close*.58 + .075*gap + .14*hover;
+  const angle = Math.atan2(side,back) + cut*1.19;
+  const distance = Math.hypot(side,back) - cut*1.04;
+  _tgt.pos.copy(pos).addScaledVector(forward,-distance*Math.cos(angle)).addScaledVector(right,distance*Math.sin(angle));
+  _tgt.pos.y = 1.92 - cut*.92 + impact*.1;
+  _tgt.look.copy(pos).addScaledVector(forward,Math.min(1.38,gap*.46)*(1-.58*cut));
+  _tgt.look.y = .82 + hover*.38 + cut*.58;
+  _tgt.fov = 43 + (1-narrow)*25 - cut*3 + impact*3;
   return _tgt;
 }
 /** Character-select portrait: waist-up, from the fighter's front-right, centred between the UI panels. */
@@ -373,7 +395,7 @@ function updateCamera(t, dt) {
     if (camState.snap === 'intro' && !SHOT) { camState.pos.add(new THREE.Vector3(0.7, 0.35, 1.9)); camState.fov += 6; }   // slow push-in on first reveal
     camState.snap = false;
   } else {
-    const k = SHOT ? 1 : 1 - Math.exp(-dt * (game.stage === 'select' ? 3.4 : 12));
+    const k = SHOT ? 1 : 1 - Math.exp(-dt * (game.stage === 'select' ? 3.4 : 16));
     camState.pos.lerp(tg.pos, k); camState.look.lerp(tg.look, k); camState.fov += (tg.fov - camState.fov) * k;
   }
   const dofT = game.stage === 'select' ? 1 : 0;
@@ -437,6 +459,13 @@ for (const [id, fighter] of Object.entries(fighters)) {
   fighter.floor = platformHeightAt(pivot.position.x, 0);
   fighter.yaw = sign * (Math.PI / 2 - TURN_TO_CAM);
 }
+for (const [id,model] of Object.entries({goku,garou})) {
+  model.addEventListener('animationstart', ({cue}) => {
+    if (fight && game.p1 === id && ['charge','bomb0','serious0'].includes(cue)) {
+      vfx.cue('windup',fight.hero.pos,id);
+    }
+  });
+}
 const hud = createHUD(() => ui.onVersusBack(), enterArena);
 let fight;
 const input = movementInput(document.querySelector('#stick'), () => game.stage === 'versus');
@@ -445,6 +474,8 @@ const forward = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE
 
 function resetPositions() {
   input.reset();
+  impact = 0;
+  vfx.reset();
   velocity.set(0, 0);
   for (const c of Object.values(fighters)) {
     c.pivot.position.copy(c.home);
@@ -473,8 +504,8 @@ function move(dt) {
   opponent.pivot.rotation.y = yaw + Math.PI - opponent.yaw;
   pos.y = platformHeightAt(pos.x, pos.z) - player.floor;
   target.y = platformHeightAt(target.x, target.z) - opponent.floor;
-  player.playback.update(hero, velocity.lengthSq() > .01, dt);
-  opponent.playback.update(cpu, cpu.speed > 0, dt);
+  player.playback.update(hero, velocity.length(), dt, velocity);
+  opponent.playback.update(cpu, cpu.speed / 2, dt);
 }
 
 ui.setHover(game.hover, true);
@@ -493,7 +524,9 @@ ui.onConfirm = id => {
 ui.onBack = () => {
   if (game.player === 2) { const was = game.p1; game.p1 = null; game.player = 1; ui.setPlayer(1, null); ui.setHover(was); game.hover = was; }
 };
-function onCombatCue(cue, position) {
+function onCombatCue(cue, position, other, amount) {
+  vfx.cue(cue,position,other,amount);
+  if (cue === 'hit' && !reducedMotion.matches) impact = other >= 1000 ? 1 : .32;
   scene.dispatchEvent({ type: 'combatcue', cue, position: { x: position.x, y: position.y ?? 0, z: position.z } });
 }
 
@@ -534,7 +567,9 @@ const clock = new THREE.Clock();
 let revealT = 0, ready = false;
 function update(t, dt) {
   if (fight) {
+    impact = Math.max(0,impact-dt*6);
     move(dt);
+    vfx.update(dt);
     hud.draw();
   } else {
     for (const c of Object.values(fighters)) c.playback.update(null, false, dt);
@@ -574,5 +609,5 @@ function onResize() {
 }
 window.addEventListener('resize', onResize);
 if (SHOT || Q.has('debug')) window.__render = () => { composer.render(); };
-if (SHOT || Q.has('debug')) window.__debug = { get fight(){return fight;}, update, updateCamera, enterArena, game, THREE, gokuMixer, gokuDur, key, composer, renderer, scene, camera, goku: gokuC, garou: garouC, arenaMeshes, garouMats, platformHeightAt };
+if (SHOT || Q.has('debug')) window.__debug = { vfx, get fight(){return fight;}, update, updateCamera, enterArena, game, THREE, gokuMixer, gokuDur, key, composer, renderer, scene, camera, goku: gokuC, garou: garouC, arenaMeshes, garouMats, platformHeightAt };
 frame();

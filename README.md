@@ -7,7 +7,7 @@ Choose a fighter for P1 and an opponent for the CPU. Browse with A/D or Left/Rig
 | Touch | Keyboard | Action |
 | --- | --- | --- |
 | Joystick | WASD or arrows | Approach, retreat or circle the locked opponent |
-| Strike | J | Tap to punch or hold to repeat |
+| Strike | J | Tap in sequence or hold for a jab, cross and knockback lunge |
 | Guard | F | Hold to reduce damage |
 | Four skill buttons | 1–4 | Activate a skill. Cooldowns appear on the buttons |
 | Awakening bar | G | At 100%, gain 38% more damage for 10 seconds |
@@ -39,25 +39,38 @@ Goku walks during normal movement. His rush is specific to Meteor Combination.
 
 | State | Clips in playback order |
 | --- | --- |
-| Idle | Goku's embedded Idle or Garou's Punch_Enter held at the end |
-| Walk | Walk_Loop |
+| Idle | Goku's embedded Idle or Garou's ClassicRest_Loop |
+| Walk | ClassicStride_Loop, ClassicBack_Loop, ClassicLeft_Loop, ClassicRight_Loop, ClassicFloat_Loop |
 | Guard | CMU_Left_Blocks held at the end |
-| Strike | Punch_Jab |
-| CPU combo | CMU_Punch_Stance → CMU_Left_Punch_Sequence |
+| Strike | Punch_Jab → Punch_Cross → CMU_Lunge_Punch |
+| CPU combo | CMU_Punch_Stance → CMU_Left_Punch_Sequence → Punch_Enter |
 | Kamehameha | Spell_Simple_Idle_Loop while charging, Spell_Simple_Enter → Spell_Simple_Shoot on release |
-| Meteor Combination | CMU_Lunge_Punch → CMU_Left_Punch_Sequence → Punch_Cross |
-| Instant Transmission | Roll → Punch_Cross |
+| Meteor Combination | CMU_Punch_Stance → CMU_Left_Punch_Sequence → Punch_Jab → Punch_Cross |
+| Instant Transmission | CMU_Punch_Stance → CMU_Lunge_Punch |
 | Spirit Bomb | Spell_Simple_Enter → Spell_Simple_Idle_Loop → Spell_Simple_Shoot |
-| Water Stream | CMU_Left_Blocks → CMU_Punch_Stance, then CMU_Left_Punch_Sequence → Punch_Cross on a counter |
-| Nuclear Fission Strike | CMU_Punch_Stance → CMU_Lunge_Punch |
-| Hyperspace Gate | Jump_Loop → Jump_Land |
-| Serious Punch | Punch_Enter → Punch_Cross |
+| Water Stream | CMU_Left_Blocks → CMU_Punch_Stance, then CMU_Shuto → CMU_Left_Punch_Sequence → Punch_Cross on a counter |
+| Nuclear Fission Strike | CMU_Oiduki |
+| Hyperspace Gate | Jump_Loop → CMU_Shuto → Jump_Land |
+| Serious Punch | CMU_Punch_Stance → CMU_Oiduki → Punch_Enter |
 | Hit, knockdown, knockout | Hit_Chest, Hit_Head, Death01 respectively |
 
-The ability clips are general-purpose substitutes. The library lacks dedicated teleport, hover, slam, dash and anime ability clips. No particle, trail, barrier or ability VFX prefab is installed. Models dispatch `animationstart` and `animationend` with clip and cue names. The scene dispatches `combatcue` with the combat marker and position. These events have no VFX consumers. Hits, locks, cooldowns, warps and movement remain under combat control.
+The Classic clips bake the locomotion from commit 62ce199 into model-specific tracks. Moving diagonally selects the dominant stride direction. Combat reuses martial arts and spell casting clips. The two finishers use a brief camera orbit during their windup. The orbit and camera kick respect reduced motion preferences.
+
+### Effekseer effects
+
+The browser loads the local WebGL/WASM runtime in assets/effekseer. The runtime draws into the Three.js arena pass before bloom. Animation starts trigger charge auras. Combat events trigger the following effects independently of damage or cooldown logic.
+
+| Effect | Uses |
+| --- | --- |
+| ToonHit.efkefc | Hits, blocks and counters |
+| ToonWater.efkefc | Spirit Bomb and Nuclear Fission Strike |
+| Light.efkefc | Windups, warps and Awakening |
+| Laser02.efk | Kamehameha and Serious Punch |
+
+Runtime, materials, model files, textures and effects come from [EffekseerForWebGL](https://github.com/effekseer/EffekseerForWebGL/tree/accb827e32e60d3986fe9924237ebe81d98b55f0), docs and tests/Resources, MIT license in assets/effekseer/LICENSE.
 
 ### Sources and rights
 
-- The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu/). The database was created with funding from NSF EIA-0196217. The [CMU BVH archive](https://github.com/Shriinivas/cmubvh/tree/main/Sequence-141-144/144) credits Bruce Hahn for the BVH conversion. The source [usage notes](https://github.com/Shriinivas/cmubvh#cmu-bvh-animation) permit reuse. Recorded at 120 fps, trimmed and retargeted in place. CMU_Left_Blocks uses take 144_07 frames 85–170. CMU_Left_Punch_Sequence, CMU_Lunge_Punch and CMU_Punch_Stance use take 144_13 frames 191–401, 194–265 and 109–151. End frames are exclusive.
+- The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu/). The database was created with funding from NSF EIA-0196217. The [CMU BVH archive](https://github.com/Shriinivas/cmubvh/tree/main/Sequence-141-144/144) credits Bruce Hahn for the BVH conversion. The source [usage notes](https://github.com/Shriinivas/cmubvh#cmu-bvh-animation) permit reuse. Recorded at 120 fps, trimmed and retargeted in place. CMU_Left_Blocks uses take 144_07 frames 85–170. CMU_Left_Punch_Sequence, CMU_Lunge_Punch and CMU_Punch_Stance use take 144_13 frames 191–401, 194–265 and 109–151. CMU_Oiduki and CMU_Shuto use [martial arts takes](https://github.com/Shriinivas/cmubvh/tree/main/Sequence-131-135/135) 135_09 frames 261–347 and 135_10 frames 201–285 respectively, with foot height adjusted during import. End frames are exclusive.
 - Other imported clips come from [Quaternius Universal Animation Library Standard](https://quaternius.itch.io/universal-animation-library), [glTF source revision](https://github.com/J-Ponzo/gltf-universal-animation-library/tree/e24c23cf2a1323488a3faa226ea7ea21f644b73e), CC0 1.0. See assets/Quaternius-CC0.txt.
 - Offline conversion used [UPF GTI retargeting-threejs](https://github.com/upf-gti/retargeting-threejs/tree/82f1b8218813547224dd96df1638c950d241824d) and Three.js GLTFLoader and BVHLoader. The retargeter is not bundled in the game.
