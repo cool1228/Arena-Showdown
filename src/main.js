@@ -12,6 +12,10 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { movementInput, cosmicTrail } from './movement.js';
+import { createFight } from './combat.js';
+import { createHUD } from './hud.js';
+import { createEffects } from './effects.js';
+import { poseFighter, restorePose } from './poses.js';
 import { createUI } from './ui.js';
 
 /* ──────────────────────────────────────────────────────────────
@@ -34,7 +38,8 @@ const barFill = document.querySelector('#bar i');
    RENDERER
    ────────────────────────────────────────────────────────────── */
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-const PR = Math.min(window.devicePixelRatio || 1, Q.has('dpr') ? +Q.get('dpr') : 2);
+const touchDevice = matchMedia('(any-pointer: coarse)').matches;
+const PR = Math.min(window.devicePixelRatio || 1, Q.has('dpr') ? +Q.get('dpr') : touchDevice ? 1.5 : 2);
 renderer.setPixelRatio(PR);
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -80,7 +85,7 @@ const [arenaGLTF, gokuGLTF, garouGLTF] = await Promise.all([
 const arena = arenaGLTF.scene;
 const arenaRoot = new THREE.Group();
 arenaRoot.add(arena);
-arenaRoot.scale.setScalar(ARENA_SCALE);
+arenaRoot.scale.set(ARENA_SCALE * 1.88, ARENA_SCALE, ARENA_SCALE * 1.88);
 arenaRoot.rotation.y = THREE.MathUtils.degToRad(-162);   // orientation only: puts the 3 platform spikes behind/beside the fighters, not in front of them
 scene.add(arenaRoot);
 arena.updateMatrixWorld(true);
@@ -472,7 +477,7 @@ haze.rotation.x = -Math.PI / 2; haze.position.y = -1.0; haze.renderOrder = 5; sc
    POST-PROCESSING
    ────────────────────────────────────────────────────────────── */
 const W = () => window.innerWidth, H = () => window.innerHeight;
-const rt = new THREE.WebGLRenderTarget(W() * PR, H() * PR, { type: THREE.HalfFloatType, samples: 4 });
+const rt = new THREE.WebGLRenderTarget(W() * PR, H() * PR, { type: THREE.HalfFloatType, samples: touchDevice ? 0 : 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(PR);
 composer.setSize(W(), H());
@@ -487,7 +492,7 @@ composer.addPass(gtao);
 const bokeh = new BokehPass(scene, camera, { focus: 7.2, aperture: 0.00013, maxblur: 0.016 });
 composer.addPass(bokeh);
 // particles and haze are pure atmosphere – keep them out of the AO normal pass and the DoF depth pass
-for (const pass of [gtao, bokeh]) { const r = pass.render.bind(pass); pass.render = (...a) => { embers.visible = false; haze.visible = false; r(...a); embers.visible = true; haze.visible = true; }; }
+for (const pass of [gtao, bokeh]) { const r = pass.render.bind(pass); pass.render = (...a) => { embers.visible = false; haze.visible = false; fx.group.visible = false; r(...a); fx.group.visible = true; embers.visible = true; haze.visible = true; }; }
 
 const bloom = new UnrealBloomPass(new THREE.Vector2(W(), H()), 0.9, 0.85, 1.08);
 composer.addPass(bloom);
@@ -527,14 +532,16 @@ const D2R = Math.PI / 180;
 const _tgt = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30 };
 function versusShot() {
   const pos = fighters[game.p1].pivot.position;
-  const gap = pos.distanceTo(fighters[game.p2].pivot.position);
+  const other = fighters[game.p2].pivot.position;
+  const gap = Math.hypot(pos.x-other.x,pos.z-other.z);
+  const high = fight.hero.action?.name === 'bomb' || fight.hero.action?.name === 'gate';
   const narrow = Math.min(1, W() / H());
-  const offset = (1.95 + .8 * Math.max(0, 2 - gap)) * narrow;
-  _tgt.pos.copy(pos).addScaledVector(forward, -3.65 - gap * .13).addScaledVector(right, offset);
-  _tgt.pos.y = 2.12;
+  const offset = (2.32 + 1.2 * Math.max(0, 2 - gap)) * narrow;
+  _tgt.pos.copy(pos).addScaledVector(forward, -4.15 - gap * .12).addScaledVector(right, offset);
+  _tgt.pos.y = 2.06;
   _tgt.look.copy(pos).addScaledVector(forward, gap * .45);
-  _tgt.look.y = 1.02;
-  _tgt.fov = 42 + (1 - narrow) * 22;
+  _tgt.look.y = high ? 1.28 : .78;
+  _tgt.fov = (high ? 59 : 48) + (1 - narrow) * 22;
   return _tgt;
 }
 /** Character-select portrait: waist-up, from the fighter's front-right, centred between the UI panels. */
@@ -627,10 +634,13 @@ for (const [id, fighter] of Object.entries(fighters)) {
   fighter.floor = platformHeightAt(pivot.position.x, 0);
   fighter.yaw = sign * (Math.PI / 2 - TURN_TO_CAM);
 }
+const fx = createEffects(scene);
+const hud = createHUD(() => ui.onVersusBack(), enterArena);
+let fight;
 const input = movementInput(document.querySelector('#stick'), () => game.stage === 'versus');
 const stick = new THREE.Vector2(), velocity = new THREE.Vector2();
 const forward = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-const previous = new THREE.Vector3(), separation = new THREE.Vector3();
+
 const trail = cosmicTrail(scene);
 let phase = 0, blend = 0;
 
@@ -638,6 +648,7 @@ function resetPositions() {
   input.reset();
   velocity.set(0, 0);
   phase = blend = 0;
+  fx.reset();
   trail(null);
   for (const c of Object.values(fighters)) {
     c.pivot.position.copy(c.home);
@@ -650,17 +661,19 @@ function resetPositions() {
 function move(dt) {
   const player = fighters[game.p1], opponent = fighters[game.p2];
   const pos = player.pivot.position, target = opponent.pivot.position;
-  previous.copy(pos).setY(0);
+  pos.y = target.y = 0;
+
   forward.subVectors(target, pos).setY(0).normalize();
   right.crossVectors(forward, up);
-  velocity.lerp(input.read(stick), 1 - Math.exp(-15 * dt));
+  const {hero,cpu} = fight;
+  if (hero.action || hero.stun || fight.over) velocity.set(0,0);
+  else velocity.lerp(input.read(stick).multiplyScalar(hero.guard ? .38 : 1), 1 - Math.exp(-15 * dt));
   const step = dt * (player === gokuC ? 2.1 : 2.8);
   pos.setY(0).addScaledVector(forward, velocity.y * step).addScaledVector(right, velocity.x * step);
-  separation.subVectors(pos, target).setY(0);
-  if (separation.length() < 1.05) pos.copy(target).setY(0).addScaledVector(separation.normalize(), 1.05);
-  pos.clampLength(0, 2);
-  const distance = pos.distanceTo(previous);
-  const speed = step ? distance / step : 0;
+  fight.tick(dt);
+  if (fight.warp) camState.snap = 'warp';
+  const speed = hero.action || hero.stun ? 0 : velocity.length();
+  const distance = step * speed;
   phase += distance * 4.6;
   blend += (speed - blend) * (1 - Math.exp(-18 * dt));
   forward.subVectors(target, pos).setY(0).normalize();
@@ -671,6 +684,9 @@ function move(dt) {
   garouIdle.F.copy(forward).multiplyScalar(player === garouC ? 1 : -1);
   garouIdle.L.crossVectors(up, garouIdle.F);
   pos.y = platformHeightAt(pos.x, pos.z) - player.floor;
+  target.y = platformHeightAt(target.x, target.z) - opponent.floor;
+  if (cpu.id === 'garou' && cpu.speed && !cpu.stun && !fight.over) target.y += .18;
+  if (opponent === garouC) trail(target, fight.over ? 0 : cpu.speed / 1.85, dt);
   if (player === garouC) {
     pos.y += blend * (.24 + .035 * Math.sin(timeU.value * 3));
     trail(pos, speed, dt);
@@ -741,12 +757,19 @@ ui.onBack = () => {
 function enterArena() {
   resetPositions();
   platform.geometry.setIndex(clearFloor);
+  fight = createFight(game.p1, game.p2, fighters[game.p1].pivot.position, fighters[game.p2].pivot.position, fx.emit);
   ui.showVersus(game.p1, game.p2);
+  hud.reset(fight);
+  bokeh.enabled = false;
+  gtao.enabled = !touchDevice;
   game.stage = camState.snap = 'versus';
   ui.mode(game.stage);
 }
 ui.onVersusBack = () => ui.wipe(() => {
   resetPositions();
+  hud.reset(null);
+  bokeh.enabled = gtao.enabled = true;
+  fight = null;
   platform.geometry.setIndex(platformIndex);
   game.stage = camState.snap = 'select';
   game.player = 2;
@@ -767,9 +790,17 @@ ui.show();
 const clock = new THREE.Clock();
 let revealT = 0, ready = false;
 function update(t, dt) {
+  restorePose();
   timeU.value = t;
   if (game.stage === 'versus') move(dt);
   animate(t);
+  if (fight) {
+    const {hero,cpu} = fight;
+    poseFighter(fighters[game.p1],hero,cpu,false);
+    poseFighter(fighters[game.p2],cpu,hero,true);
+    fx.frame(dt,hero,cpu,fighters[game.p1]);
+    hud.draw();
+  }
   goku.updateMatrixWorld(true); garou.updateMatrixWorld(true);
   lavaLights.forEach(l => { const s = l.userData.seed; l.intensity = LAVA_I * (1 + 0.18 * Math.sin(t * 1.3 + s) + 0.10 * Math.sin(t * 3.1 + s * 2.3) + 0.05 * Math.sin(t * 7.7 + s * 5.1)); });
 }
@@ -787,7 +818,7 @@ function adapt(rawDt) {
 }
 function frame() {
   const rawDt = clock.getDelta(); adapt(rawDt);
-  const dt = Math.min(rawDt, 0.05);
+  const dt = Math.min(rawDt, 0.1);
   const t = SHOT ? SHOT_T : clock.elapsedTime;
   revealT = SHOT ? 1 : Math.min(1, revealT + dt / 3.2);
   const e = 1 - Math.pow(1 - revealT, 3);
@@ -810,5 +841,5 @@ function onResize() {
 window.addEventListener('resize', onResize);
 embers.material.uniforms.uPx.value = PR * H();
 if (SHOT || Q.has('debug')) window.__render = () => { composer.render(); };
-if (SHOT || Q.has('debug')) window.__debug = { garouIdle2: garouIdle, THREE, gokuMixer, gokuDur, garouSpec, garouIdle, key, composer, renderer, scene, camera, goku: gokuC, garou: garouC, arenaMeshes, garouMats, platformHeightAt };
+if (SHOT || Q.has('debug')) window.__debug = { get fight(){return fight;}, update, updateCamera, enterArena, game, garouIdle2: garouIdle, THREE, gokuMixer, gokuDur, garouSpec, garouIdle, key, composer, renderer, scene, camera, goku: gokuC, garou: garouC, arenaMeshes, garouMats, platformHeightAt };
 frame();

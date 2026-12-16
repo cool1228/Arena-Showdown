@@ -220,7 +220,7 @@ export function createUI({ portraits }) {
         <div class="lv">Lvl <b>${c.level}</b><span class="xp"><i></i></span>Next</div></div>
       <div class="row2"><div class="stat">Health<b data-n="${c.health}">0</b></div><div class="stat">ATK<b data-n="${c.atk}">0</b></div></div>
       <div class="sec">Abilities</div>
-      ${c.abilities.map(([b, n], i) => `<div class="ab" style="animation-delay:${.08 + i * .07}s"><span class="kc">RT</span>+<span class="btn ${b}">${b}</span><span>${n}</span></div>`).join('')}
+      ${c.abilities.map(([b, n], i) => `<div class="ab" style="animation-delay:${.08 + i * .07}s"><span class="kc">${b}</span><span>${n}</span><small style="margin-left:auto">${c.cooldowns[i]}s</small></div>`).join('')}
       <div class="sec hide-s">Physical resistances</div>
       <div class="res hide-s" style="--n:3">${c.resist.map((v, i) => `<div style="--v:${Math.min(100, (v - 60) * 1.4)}">${icon(resI[i])}${v}</div>`).join('')}</div>
       <div class="sec hide-s">Elemental types</div>

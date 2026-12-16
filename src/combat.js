@@ -1,0 +1,208 @@
+import { ROSTER } from './roster.js';
+
+export const RADIUS = 3.65;
+const clamp = (n, max) => Math.max(0, Math.min(n, max));
+const distance = (a,b) => Math.hypot(a.x-b.x, a.z-b.z);
+function constrain(p) {
+  const k = Math.max(1, Math.hypot(p.x,p.z) / RADIUS);
+  p.x /= k;
+  p.z /= k;
+}
+function shift(p, dir, amount) {
+  p.x += dir.x * amount;
+  p.z += dir.z * amount;
+  constrain(p);
+}
+function direction(a,b) {
+  const d = distance(a,b);
+  return d ? {x:(b.x-a.x)/d,z:(b.z-a.z)/d} : {x:1,z:0};
+}
+function fighter(id, pos) {
+  const data = ROSTER.find(r => r.id === id);
+  return { id, data, pos, hp:data.health, cd:[0,0,0,0], meter:0, boost:0,
+    stun:0, down:0, guard:false, action:null, push:{x:0,z:0}, steps:0, speed:0 };
+}
+
+// Timings are in simulation seconds. Each impact fires once even on a slow frame.
+const moves = {
+  beam:    [1.05, .46],
+  rush:    [1.24, .28,.42,.56,.70,.99],
+  blink:   [.62, .31],
+  bomb:    [2.15, 1.58],
+  counter: [1.32],
+  chops:   [.94, .10,.24,.38,.52,.68],
+  fission: [.88, .42],
+  gate:    [.91, .50],
+  serious: [1.64, .96],
+  jab:     [.43, .19],
+  combo:   [1.12, .38,.58,.80],
+};
+const kits = {goku:['beam','rush','blink','bomb'], garou:['counter','fission','gate','serious']};
+function start(p,name) {
+  p.action = { name, t:0, charge:0, next:1, duration:moves[name][0] };
+  p.guard = false;
+}
+export function createFight(id, other, pos, target, effect = ()=>{}) {
+  const hero = fighter(id,pos), cpu = fighter(other,target);
+  const fight = {hero,cpu,over:false,warp:false,holding:false,blocking:false,attack:false,
+    strike(on) {
+      fight.attack=on;
+      if (on && !fight.over && !hero.action && !hero.stun && !fight.blocking) start(hero,'jab');
+    },
+    use, tick, ai:true, release(){ fight.holding = fight.blocking = fight.attack = false; }};
+  let delay = 2.1, turn = 0;
+  function use(slot) {
+    if (fight.over) return;
+    if (slot === 4) {
+      if (hero.meter >= 100) { hero.meter=0; hero.boost=10; effect('awake',pos); }
+      return;
+    }
+    const name = kits[id][slot];
+    if (!name || hero.cd[slot]>0 || hero.action || (hero.stun && name!=='blink')) return;
+    hero.stun = hero.down = 0;
+    hero.push = {x:0,z:0};
+    hero.cd[slot] = hero.data.cooldowns[slot];
+    start(hero,name);
+    if (name==='beam') fight.holding = true;
+    if (name==='bomb') hero.action.center = {x:target.x,z:target.z};
+  }
+  function hit(p,q,amount,force,stun,options={}) {
+    if (fight.over || (q.action?.name==='blink' && q.action.t < .32)) return;
+    if (options.melee && q.action?.name==='counter') {
+      start(q,'chops');
+      p.action=null;
+      p.stun=.82;
+      effect('counter',q.pos);
+      return;
+    }
+    const blocked = q.guard && !options.breaks;
+    const damage = Math.round(amount * (p.boost ? 1.38 : 1) * (blocked ? .12 : 1));
+    q.hp = Math.max(0,q.hp-damage);
+    if (!p.boost) p.meter = clamp(p.meter + damage/85,100);
+    if (!q.boost) q.meter = clamp(q.meter + damage/165,100);
+    const dir = direction(p.pos,q.pos);
+    q.push = {x:dir.x*force*(blocked?.12:1),z:dir.z*force*(blocked?.12:1)};
+    if (!blocked) {
+      q.action = null;
+      q.guard = false;
+      q.stun = stun;
+      q.down = options.slam ? stun : 0;
+    }
+    effect(blocked?'guard':'hit',q.pos,damage);
+    if (!q.hp) {
+      fight.over=true;
+      fight.release();
+      p.action=null;
+      q.down=1;
+      q.action=null;
+    }
+  }
+  function impact(p,q,a,last) {
+    const d = distance(p.pos,q.pos);
+    const melee = {melee:true};
+    switch (a.name) {
+      case 'beam':
+        effect('beam',p.pos,q.pos,a.charge);
+        hit(p,q,1800 + 900*a.charge,2.45,.53); break;
+      case 'rush':
+        if (d<1.85) hit(p,q,last?1100:340,last?1.35:0,last?.87:.34,{melee:true,slam:last});
+        break;
+      case 'blink':
+        if (d<1.9) hit(p,q,1320,1.35,.48,melee); break;
+      case 'bomb':
+        effect('bomb',a.center);
+        if (distance(a.center,q.pos)<2.55) hit(p,q,3800,2.4,1,{slam:true,breaks:true});
+        break;
+      case 'chops':
+        if (d<2) hit(p,q,last?960:405,last?1.85:0,last?.65:.23,melee); break;
+      case 'fission':
+        effect('fission',p.pos);
+        if (d<2.15) hit(p,q,2650,2.7,.79,{melee:true,breaks:true}); break;
+      case 'gate':
+        effect('gate',q.pos);
+        if (d<2.1) hit(p,q,1890,.45,.89,{melee:true,slam:true}); break;
+      case 'serious':
+        effect('serious',p.pos,q.pos);
+        hit(p,q,3710,3,1,{breaks:true,slam:true}); break;
+      case 'jab':
+        if (d<1.58) hit(p,q,490,.23,.27,melee); break;
+      case 'combo':
+        if (d<1.72) hit(p,q,last?690:390,last?1.25:0,last?.55:.29,melee); break;
+    }
+  }
+  function advance(p,q,dt) {
+    const a=p.action;
+    if (!a) return;
+    if (a.name==='beam' && fight.holding && a.charge<1) {
+      a.charge=Math.min(1,a.charge+dt/.85);
+      return;
+    }
+    a.t+=dt;
+    const dir=direction(p.pos,q.pos);
+    if (a.name==='rush' && a.t-dt<.28) {
+      const travel = Math.min(dt,.28-a.t+dt)*11;
+      shift(p.pos,dir,clamp(distance(p.pos,q.pos)-1.04,travel));
+    }
+    if ((a.name==='blink'||a.name==='gate') && a.t>=.12 && !a.warped) {
+      a.warped=true;
+      effect(a.name,p.pos);
+      // Leave room behind a target backed up against the edge.
+      p.pos.x=q.pos.x+dir.x*1.1;
+      p.pos.z=q.pos.z+dir.z*1.1;
+      constrain(p.pos);
+      if (distance(p.pos,q.pos)<1.06) {
+        q.pos.x=p.pos.x-dir.x*1.1;
+        q.pos.z=p.pos.z-dir.z*1.1;
+      }
+      fight.warp=true;
+      effect(a.name,p.pos);
+    }
+    const timeline=moves[a.name];
+    while (p.action===a && a.t>=timeline[a.next]) {
+      a.next++;
+      impact(p,q,a,a.next===timeline.length);
+    }
+    if (a.t>=a.duration) p.action=null;
+  }
+  function tick(dt) {
+    fight.warp=false;
+    if (fight.over) return;
+    for (const p of [hero,cpu]) {
+      p.stun=Math.max(0,p.stun-dt);
+      p.down=Math.max(0,p.down-dt);
+      p.boost=Math.max(0,p.boost-dt);
+      for(let i=0;i<4;i++) p.cd[i]=Math.max(0,p.cd[i]-dt);
+      const decay=Math.exp(-9*dt);
+      shift(p.pos,p.push,1-decay);
+      p.push.x*=decay;
+      p.push.z*=decay;
+    }
+    hero.guard=fight.blocking && !hero.action && !hero.stun;
+    if (fight.attack) fight.strike(true);
+    cpu.speed=0;
+    if (fight.ai && !cpu.action && !cpu.stun) {
+      delay-=dt;
+      const gap=distance(pos,target);
+      cpu.guard=turn%3===2 && delay>.52;
+      if (!cpu.guard && gap>1.23 && delay<1.25) {
+        cpu.speed=cpu.id==='goku'?1.42:1.85;
+        const step=cpu.speed*dt;
+        shift(target,direction(target,pos),step);
+        cpu.steps+=step;
+      } else if (delay<=0 && gap<=1.45) {
+        start(cpu,'combo');
+        turn++;
+        delay=1.5;
+      }
+    }
+    advance(hero,cpu,dt);
+    if (!fight.over) advance(cpu,hero,dt);
+    constrain(pos);
+    if (distance(pos,target)<1.04) {
+      const dir=direction(target,pos);
+      shift(pos,dir,1.04-distance(pos,target));
+      shift(target,dir,Math.min(0,distance(pos,target)-1.04));
+    }
+  }
+  return fight;
+}
