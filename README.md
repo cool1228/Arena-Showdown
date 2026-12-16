@@ -1,17 +1,33 @@
-# Arena Showdown – arena movement
+# Arena Showdown
 
-Choose P1 and P2 to enter the arena. P1 moves while P2 stays in place and faces P1. Health bars show starting values. Attacks and damage are not implemented.
+Choose a fighter for P1 and an opponent for the CPU. Browse with A/D or Left/Right, confirm with Enter, or press R for random. Touch and mouse selection are supported.
 
-On character select, browse with Left/Right or A/D, confirm with Enter, or press R for random. Mouse and touch work too.
+## Arena controls
 
-In the arena, use WASD, arrow keys, or the touch joystick. Move forward to approach, back to retreat, and sideways to circle the opponent. Press Esc or tap Character select to go back.
+| Touch | Keyboard | Action |
+| --- | --- | --- |
+| Joystick | WASD or arrows | Approach, retreat or circle the locked opponent |
+| Strike | J | Tap to punch or hold to repeat |
+| Guard | F | Hold to reduce damage |
+| Four skill buttons | 1–4 | Activate a skill. Cooldowns appear on the buttons |
+| Awakening bar | G | At 100%, gain 38% more damage for 10 seconds |
+| Top arrow | Esc | Return to character select |
 
-Character stats/abilities live in `src/roster.js` (placeholder numbers, edit freely); the UI is `src/ui.js`.
+The CPU approaches, throws melee combinations and periodically guards. The incoming attack cue gives you time to guard or counter. Both damage dealt and damage taken charge Awakening. After a knockout, choose Rematch or Character select.
+
+| Slot | Goku | Cosmic Garou |
+| --- | --- | --- |
+| 1 | Kamehameha (15s). Hold for up to 0.85s for extra damage. | Water Stream Rock Smashing Fist (14s). Catch an incoming melee attack and retaliate. |
+| 2 | Meteor Combination (12s). Rush into punches and a slam. | Nuclear Fission Strike (16s). Break nearby guards and launch enemies away. |
+| 3 | Instant Transmission (18s). Escape hit stun and strike from behind. | Hyperspace Gate (18s). Warp over the opponent and slam down. |
+| 4 | Spirit Bomb (25s). Target the opponent’s current position with a delayed blast. | Mode: Serious Punch (26s). Send a guard-breaking shockwave across the arena. |
+
+Goku walks during normal movement. His rush is specific to Meteor Combination.
 
 ## Run
     python3 -m http.server 8080      # in this folder, then open http://localhost:8080
 (A static server is required; opening index.html via file:// blocks the model downloads.)
-`dist/main.js` is prebuilt. To edit `src/main.js`: `npm install && npm run build`.
+`dist/main.js` is prebuilt. After editing source files, run `npm install && npm run build`. Run `node test/combat.test.js` to check combat timing, damage and state transitions.
 
 ## Notes
 - assets/goku.glb, garou.glb: your files, unmodified.
