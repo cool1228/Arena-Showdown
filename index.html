@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arena showdown</title>
+<style>
+  html,body{margin:0;height:100%;background:#05030a;overflow:hidden}
+  canvas{display:block;width:100vw;height:100vh;outline:none}
+  #veil{position:fixed;inset:0;background:#05030a;display:flex;align-items:flex-end;justify-content:center;
+        transition:opacity 1.8s cubic-bezier(.4,0,.2,1);z-index:2;pointer-events:none}
+  #veil.gone{opacity:0}
+  #bar{width:min(320px,60vw);height:2px;margin-bottom:9vh;background:rgba(255,255,255,.08);overflow:hidden}
+  #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff5a1f,#ffc46b);transition:width .25s}
+  #veil.gone #bar{opacity:0}
+</style>
+</head>
+<body>
+<div id="veil"><div id="bar"><i></i></div></div>
+<canvas id="c"></canvas>
+<script type="module" src="./dist/main.js"></script>
+</body>
+</html>

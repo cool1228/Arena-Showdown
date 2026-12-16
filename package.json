@@ -1,0 +1,11 @@
+{
+  "name": "arena-showdown",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=esm --minify --target=es2022 --outfile=dist/main.js --legal-comments=none",
+    "serve": "python3 -m http.server 8080"
+  },
+  "dependencies": { "three": "0.170.0" },
+  "devDependencies": { "esbuild": "^0.24.0" }
+}
