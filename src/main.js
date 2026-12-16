@@ -11,7 +11,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { movementInput } from './movement.js';
-import { createFight } from './combat.js';
+import { createFight, walk } from './combat.js';
 import { createHUD } from './hud.js';
 import { createVFX } from './vfx.js';
 import { loadClips, bindClips } from './playback.js';
@@ -288,7 +288,7 @@ const key = new THREE.DirectionalLight(0xdbe5ff, 3.3);
 key.position.set(-5.5, 9.0, 6.5);
 key.target.position.set(0, 1.0, 0);
 key.castShadow = true;
-key.shadow.mapSize.set(4096, 4096);
+key.shadow.mapSize.setScalar(touchDevice ? 2048 : 4096);
 Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 2, far: 30 });
 key.shadow.bias = -0.00025; key.shadow.normalBias = 0.025; key.shadow.radius = 3;
 scene.add(key, key.target);
@@ -360,7 +360,7 @@ function versusShot() {
   const shot = reducedMotion.matches || narrow<1 ? 0 :
     THREE.MathUtils.smoothstep(progress,0,.37)*(1-THREE.MathUtils.smoothstep(progress,.58,.99));
   const cut = shot * (a?.name==='bomb' || a?.name==='serious' ? 1 : .22);
-  const hover = hero.id === 'garou' && !hero.action && !hero.stun ? Math.min(1,velocity.length()*2) : 0;
+  const hover = hero.id === 'garou' && !hero.action && !hero.stun ? Math.min(1,travel.length()*2) : 0;
   const side = (1.72 + .78*close) * narrow;
   const back = 3.38 - close*.58 + .075*gap + .14*hover;
   const angle = Math.atan2(side,back) + cut*1.19;
@@ -455,6 +455,7 @@ for (const [id, fighter] of Object.entries(fighters)) {
   pivot.add(fighter.wrap);
   scene.add(pivot);
   fighter.pivot = pivot;
+  fighter.selectOffset = fighter.wrap.position.clone();
   fighter.home = pivot.position.clone();
   fighter.floor = platformHeightAt(pivot.position.x, 0);
   fighter.yaw = sign * (Math.PI / 2 - TURN_TO_CAM);
@@ -470,6 +471,7 @@ const hud = createHUD(() => ui.onVersusBack(), enterArena);
 let fight;
 const input = movementInput(document.querySelector('#stick'), () => game.stage === 'versus');
 const stick = new THREE.Vector2(), velocity = new THREE.Vector2();
+const travel = new THREE.Vector2(), resolved = new THREE.Vector2();
 const forward = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 
 function resetPositions() {
@@ -477,7 +479,9 @@ function resetPositions() {
   impact = 0;
   vfx.reset();
   velocity.set(0, 0);
+  travel.set(0,0);
   for (const c of Object.values(fighters)) {
+    c.wrap.position.copy(c.selectOffset);
     c.pivot.position.copy(c.home);
     c.pivot.rotation.y = 0;
   }
@@ -488,24 +492,33 @@ function move(dt) {
   const pos = player.pivot.position, target = opponent.pivot.position;
   pos.y = target.y = 0;
 
-  forward.subVectors(target, pos).setY(0).normalize();
-  right.crossVectors(forward, up);
   const {hero,cpu} = fight;
-  if (hero.action || hero.stun || fight.over) velocity.set(0,0);
-  else velocity.lerp(input.read(stick).multiplyScalar(hero.guard ? .38 : 1), 1 - Math.exp(-15 * dt));
-  const step = dt * (player === gokuC ? 2.1 : 2.8);
-  pos.setY(0).addScaledVector(forward, velocity.y * step).addScaledVector(right, velocity.x * step);
-  fight.tick(dt);
-  if (fight.warp) camState.snap = 'warp';
+  const pace = player === gokuC ? 2.1 : 2.8;
+  input.read(stick);
+  travel.set(0,0);
+  // Resolve the facing basis at short intervals even when rendering slows.
+  const steps = Math.max(1,Math.ceil(dt*60));
+  const h = dt/steps;
+  for (let i=0; i<steps; i++) {
+    if (hero.action || hero.stun || fight.over) velocity.set(0,0);
+    else velocity.lerp(stick, 1-Math.exp(-18*h));
+    walk(pos,target,velocity,pace*h*(fight.blocking ? .38 : 1),resolved);
+    travel.add(resolved);
+    fight.tick(h);
+    if (fight.warp) camState.snap = 'warp';
+  }
+  travel.divideScalar(steps);
   forward.subVectors(target, pos).setY(0).normalize();
   right.crossVectors(forward, up);
   const yaw = Math.atan2(forward.x, forward.z);
-  player.pivot.rotation.y = yaw - player.yaw;
-  opponent.pivot.rotation.y = yaw + Math.PI - opponent.yaw;
+  // In battle the clips face local +Z. The portrait yaw was measured
+  // from a turned hip pose and must not be used for aiming attacks.
+  player.pivot.rotation.y = yaw - player.wrap.rotation.y;
+  opponent.pivot.rotation.y = yaw + Math.PI - opponent.wrap.rotation.y;
   pos.y = platformHeightAt(pos.x, pos.z) - player.floor;
   target.y = platformHeightAt(target.x, target.z) - opponent.floor;
-  player.playback.update(hero, velocity.length(), dt, velocity);
-  opponent.playback.update(cpu, cpu.speed / 2, dt);
+  player.playback.update(hero, travel.length(), dt, travel);
+  opponent.playback.update(cpu, fight.over ? 0 : cpu.speed / (opponent === gokuC ? 2.1 : 2.8), dt);
 }
 
 ui.setHover(game.hover, true);
@@ -532,6 +545,8 @@ function onCombatCue(cue, position, other, amount) {
 
 function enterArena() {
   resetPositions();
+  // The arena clips are centered on the rig origin, unlike the select pose.
+  gokuC.wrap.position.x = gokuC.wrap.position.z = 0;
   platform.geometry.setIndex(clearFloor);
   fight = createFight(game.p1, game.p2, fighters[game.p1].pivot.position, fighters[game.p2].pivot.position, onCombatCue);
   ui.showVersus(game.p1, game.p2);

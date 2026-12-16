@@ -2,6 +2,7 @@ import { ROSTER } from './roster.js';
 
 export const RADIUS = 3.65;
 const clamp = (n, max) => Math.max(0, Math.min(n, max));
+const SPACING = 1.04;
 const distance = (a,b) => Math.hypot(a.x-b.x, a.z-b.z);
 function constrain(p) {
   const k = Math.max(1, Math.hypot(p.x,p.z) / RADIUS);
@@ -17,6 +18,39 @@ function direction(a,b) {
   const d = distance(a,b);
   return d ? {x:(b.x-a.x)/d,z:(b.z-a.z)/d} : {x:1,z:0};
 }
+// Walk in the lock-on frame. Report resolved motion before combat adds
+// knockback or teleports, so neither advances the walk animation.
+export function walk(pos, target, input, step, result) {
+  const startX = pos.x, startZ = pos.z;
+  const forward = direction(pos,target);
+  const gap = distance(pos,target);
+  const advance = Math.min(input.y*step, Math.max(0,gap-SPACING));
+  const lateral = input.x*step;
+  // Follow an arc instead of accumulating outward drift on every strafe.
+  const radius = Math.max(SPACING, gap-advance);
+  const angle = lateral/radius;
+  const along = advance + radius*(1-Math.cos(angle));
+  const across = radius*Math.sin(angle);
+  pos.x += forward.x*along - forward.z*across;
+  pos.z += forward.z*along + forward.x*across;
+  constrain(pos);
+  const separation = distance(pos,target);
+  if (separation < SPACING-1e-8) {
+    const away = direction(target,pos);
+    pos.x = target.x + away.x*SPACING;
+    pos.z = target.z + away.z*SPACING;
+    if (Math.hypot(pos.x,pos.z) > RADIUS) {
+      // Wedged between the rim and the opponent. Never push the CPU
+      // or oscillate between the two collision boundaries.
+      pos.x = startX;
+      pos.z = startZ;
+    }
+  }
+  const dx = pos.x-startX, dz = pos.z-startZ;
+  result.x = step ? (dz*forward.x-dx*forward.z)/step : 0;
+  result.y = step ? (gap-distance(pos,target))/step : 0;
+}
+
 function fighter(id, pos) {
   const data = ROSTER.find(r => r.id === id);
   return { id, data, pos, hp:data.health, cd:[0,0,0,0], meter:0, boost:0,
@@ -157,7 +191,7 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
     const dir=direction(p.pos,q.pos);
     if (a.name==='rush' && a.t-dt<.28) {
       const travel = Math.min(dt,.28-a.t+dt)*11;
-      shift(p.pos,dir,clamp(distance(p.pos,q.pos)-1.04,travel));
+      shift(p.pos,dir,clamp(distance(p.pos,q.pos)-SPACING,travel));
     }
     if ((a.name==='blink'||a.name==='gate') && a.t>=.12 && !a.warped) {
       a.warped=true;
@@ -206,7 +240,8 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
       cpu.guard=turn%3===2 && delay>.52;
       if (!cpu.guard && gap>1.23 && delay<1.25) {
         cpu.speed=cpu.id==='goku'?1.42:1.85;
-        const step=cpu.speed*dt;
+        const step=Math.min(cpu.speed*dt,gap-1.23);
+        cpu.speed=dt ? step/dt : 0;
         shift(target,direction(target,pos),step);
         cpu.steps+=step;
       } else if (delay<=0 && gap<=1.45) {
@@ -218,10 +253,10 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
     advance(hero,cpu,dt);
     if (!fight.over) advance(cpu,hero,dt);
     constrain(pos);
-    if (distance(pos,target)<1.04) {
+    if (distance(pos,target)<SPACING) {
       const dir=direction(target,pos);
-      shift(pos,dir,1.04-distance(pos,target));
-      shift(target,dir,Math.min(0,distance(pos,target)-1.04));
+      shift(pos,dir,SPACING-distance(pos,target));
+      shift(target,dir,Math.min(0,distance(pos,target)-SPACING));
     }
   }
   return fight;

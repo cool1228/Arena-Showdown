@@ -31,3 +31,18 @@ test('the original locomotion and martial arts clips are available on the right 
     assert.ok(!names.has('Walk_Loop'));
   }
 });
+
+test('Goku battle locomotion stays centered and loops seamlessly on one clock',()=>{
+  const clips = JSON.parse(readFileSync('assets/goku-clips.json'));
+  const loops = clips.filter(c=>c.name.startsWith('Classic'));
+  assert.ok(loops.some(c=>c.name==='ClassicReady_Loop'));
+  for (const clip of loops) {
+    assert.equal(clip.duration,loops[0].duration);
+    const hips = clip.tracks.find(t=>t.name==='mixamorigHips_01.position');
+    assert.ok(hips.values.every((v,i)=>i%3===1 || v===0));
+    for (const track of clip.tracks) {
+      const size = track.name.endsWith('position') ? 3 : 4;
+      assert.deepEqual(track.values.slice(0,size),track.values.slice(-size),clip.name+' '+track.name);
+    }
+  }
+});

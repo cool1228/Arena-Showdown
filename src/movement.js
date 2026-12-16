@@ -15,7 +15,7 @@ export function movementInput(stick, active) {
     touch.set(e.clientX - rect.left - rect.width / 2, rect.top + rect.height / 2 - e.clientY)
       .divideScalar(radius).clampLength(0, 1);
     stick.firstElementChild.style.transform = `translate(${radius * touch.x}px,${-radius * touch.y}px)`;
-    if (touch.length() < .1) touch.set(0, 0);
+    touch.setLength(Math.max(0, (touch.length() - .1) / .9));
   }
   stick.onpointerdown = e => {
     if (pointer !== null || !active()) return;
@@ -28,6 +28,7 @@ export function movementInput(stick, active) {
     if (pointer === e.pointerId) release();
   };
   addEventListener('blur', reset);
+  addEventListener('orientationchange', release);
   document.addEventListener('visibilitychange', reset);
   addEventListener('keydown', e => {
     if (!active() || e.metaKey || e.ctrlKey || e.altKey || !/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(e.code)) return;

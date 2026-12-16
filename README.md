@@ -39,7 +39,7 @@ Goku walks during normal movement. His rush is specific to Meteor Combination.
 
 | State | Clips in playback order |
 | --- | --- |
-| Idle | Goku's embedded Idle or Garou's ClassicRest_Loop |
+| Idle | ClassicReady_Loop for Goku in battle, embedded Idle in selection, ClassicRest_Loop for Garou |
 | Walk | ClassicStride_Loop, ClassicBack_Loop, ClassicLeft_Loop, ClassicRight_Loop, ClassicFloat_Loop |
 | Guard | CMU_Left_Blocks held at the end |
 | Strike | Punch_Jab → Punch_Cross → CMU_Lunge_Punch |
@@ -54,7 +54,7 @@ Goku walks during normal movement. His rush is specific to Meteor Combination.
 | Serious Punch | CMU_Punch_Stance → CMU_Oiduki → Punch_Enter |
 | Hit, knockdown, knockout | Hit_Chest, Hit_Head, Death01 respectively |
 
-The Classic clips bake the locomotion from commit 62ce199 into model-specific tracks. Moving diagonally selects the dominant stride direction. Combat reuses martial arts and spell casting clips. The two finishers use a brief camera orbit during their windup. The orbit and camera kick respect reduced motion preferences.
+The Classic clips adapt the stride from commit 62ce199 to a centered fighting stance. Goku’s four directional loops share a clock driven by actual travel. Diagonal movement blends adjacent steps without restarting either clip. Combat reuses martial arts and spell casting clips. The two finishers use a brief camera orbit during their windup. The orbit and camera kick respect reduced motion preferences.
 
 ### Effekseer effects
 

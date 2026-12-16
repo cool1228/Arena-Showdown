@@ -45,9 +45,7 @@ export function bindClips(model, clips, idle) {
     for (const action of actions.values()) {
       if (action !== next && action.isScheduled()) sources.set(action,action.getEffectiveWeight());
     }
-    const phase = key?.startsWith('Classic') ? current.time : 0;
     next.reset().setEffectiveTimeScale(1);
-    if (name.startsWith('Classic')) next.time = phase % next.getClip().duration;
     fadeTime = 0;
     fadeLength = duration ? Math.min(.085,duration*.35) : .14;
     next.clampWhenFinished = true;
@@ -60,6 +58,39 @@ export function bindClips(model, clips, idle) {
     current = next;
     key = token;
     instance = owner;
+  }
+  // All four steps share one clock. A diagonal input changes weights,
+  // never the phase of either foot. The ready stance has its own clock.
+  const gait = ['Stride','Back','Left','Right'].map(k=>actions.get('Classic'+k+'_Loop'));
+  const ready = actions.get('ClassicReady_Loop');
+  const blend = gait.map(()=>0);
+  let phase = 0;
+  function locomotion(speed, dt, direction) {
+    const {x,y} = direction ?? {x:0,y:speed};
+    const total = Math.abs(x)+Math.abs(y);
+    const moving = speed > .03;
+    const weights = [Math.max(y,0),Math.max(-y,0),Math.max(-x,0),Math.max(x,0)];
+    const gain = key === 'locomotion' ? 1-Math.exp(-23*dt) : 1;
+    if (key !== 'locomotion') {
+      play('ClassicReady_Loop','locomotion');
+      ready.setEffectiveWeight(0);
+      for (const action of gait) {
+        sources.delete(action);
+        action.reset().setEffectiveWeight(0).play();
+      }
+    }
+    const duration = gait[0].getClip().duration;
+    phase = (phase + speed*dt) % duration;
+    let sum = 0;
+    gait.forEach((action,i)=>{
+      action.time = phase;
+      action.paused = true;
+      const target = moving && total ? weights[i]/total : 0;
+      blend[i] += gain*(target-blend[i]);
+      action.setEffectiveWeight(blend[i]);
+      sum += blend[i];
+    });
+    ready.setEffectiveWeight(Math.max(0,1-sum));
   }
   function update(p, speed, dt, direction) {
     if (p && !p.hp) play('Death01','ko');
@@ -78,16 +109,8 @@ export function bindClips(model, clips, idle) {
         play(name, a.name + index, (list[index+1]?.[0] ?? a.duration) - start, a);
       }
     } else if (p?.guard) play(block,'guard',.2);
-    else if (speed > .08) {
-      let walk = 'ClassicFloat_Loop';
-      if (idle === 'Idle') {
-        const {x,y} = direction ?? {x:0,y:1};
-        walk = Math.abs(x)>Math.abs(y) ? (x>0?'ClassicRight_Loop':'ClassicLeft_Loop')
-          : (y>0?'ClassicStride_Loop':'ClassicBack_Loop');
-      }
-      play(walk,walk);
-      current.setEffectiveTimeScale(idle === 'Idle' ? Math.max(.4,speed) : 1);
-    }
+    else if (p && ready) locomotion(speed, dt, direction);
+    else if (speed > .08) play('ClassicFloat_Loop','float');
     else play(idle,'idle');
     fadeTime += dt;
     const remaining = Math.max(0,1-fadeTime/fadeLength);
@@ -98,7 +121,10 @@ export function bindClips(model, clips, idle) {
       weight -= initial*remaining;
     }
     if (!remaining) sources.clear();
-    current.setEffectiveWeight(Math.max(0,weight));
+    if (key === 'locomotion') {
+      for (const action of gait) action.setEffectiveWeight(action.weight*weight);
+      ready.setEffectiveWeight(ready.weight*weight);
+    } else current.setEffectiveWeight(Math.max(0,weight));
     mixer.update(dt);
   }
   update(null,false,0);
