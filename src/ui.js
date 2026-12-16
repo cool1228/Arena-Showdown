@@ -106,13 +106,13 @@ const CSS = `
 /* versus plates */
 .vs{position:absolute;inset:0;opacity:0;transition:opacity .8s .5s;pointer-events:none}
 #ui.versus .vs{opacity:1}
-.plate{position:absolute;bottom:clamp(26px,6vh,64px);display:flex;flex-direction:column;gap:2px;min-width:clamp(150px,18vw,260px);padding:10px 22px 12px;
+.plate{display:flex;flex-direction:column;gap:2px;min-width:0;padding:1dvh 3dvw;
   background:linear-gradient(90deg,rgba(4,14,22,.82),rgba(4,14,22,.25));border-top:2px solid var(--c)}
-.plate.l{left:clamp(14px,4vw,64px);clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,0 100%)}
-.plate.r{right:clamp(14px,4vw,64px);text-align:right;align-items:flex-end;background:linear-gradient(270deg,rgba(4,14,22,.82),rgba(4,14,22,.25));clip-path:polygon(16px 0,100% 0,100% 100%,0 100%)}
+.plate.l{clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,0 100%)}
+.plate.r{text-align:right;align-items:flex-end;background:linear-gradient(270deg,rgba(4,14,22,.82),rgba(4,14,22,.25));clip-path:polygon(16px 0,100% 0,100% 100%,0 100%)}
 .plate em{font-style:normal;font-size:12px;font-weight:700;letter-spacing:.3em;color:var(--c)}
-.plate b{font:600 clamp(20px,3vh,30px)/1.1 'Rajdhani';letter-spacing:.06em}
-.plate span{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim)}
+.plate b{font:600 clamp(14px,3dvh,26px)/1.1 'Rajdhani',sans-serif;letter-spacing:.06em}
+.plate span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 .vsback{position:absolute;left:50%;transform:translateX(-50%);bottom:clamp(10px,2.4vh,22px);font-size:12px;letter-spacing:.2em;color:var(--dim);pointer-events:auto;cursor:pointer;background:none;border:0;font-family:inherit;text-transform:uppercase}
 .vsback:hover{color:var(--ink)}
 
@@ -129,6 +129,36 @@ const CSS = `
   .plabel b{font-size:54px}
   .tname{display:none}
   .prompts{gap:14px;font-size:13px}
+}
+#ui{width:100dvw;height:100dvh}
+#ui .select,.vs{inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#ui.versus .select,#ui:not(.versus) .vs{visibility:hidden}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:5dvw;align-items:start;padding:3dvh 4dvw}
+.plate i{height:clamp(4px,1dvh,9px);width:100%;background:linear-gradient(90deg,var(--c),#fff);transform:skew(-20deg)}
+.plate.r i{background:linear-gradient(90deg,#fff,var(--c))}
+.vsback{min-height:44px;color:white;background:#05111aca;padding:0 12px;letter-spacing:.08em}
+.stick{display:none;position:absolute;bottom:5dvh;left:5dvw;width:min(30dvh,26dvw,150px);aspect-ratio:1;
+  border:2px solid #91eaff88;background:#04152388;border-radius:50%;place-items:center;pointer-events:auto;touch-action:none;user-select:none}
+.stick i{width:38%;aspect-ratio:1;border-radius:50%;background:#8aeaffbb;box-shadow:0 0 14px #5fe3ff88}
+@media(any-pointer:coarse){.stick{display:grid}}
+@media(orientation:landscape) and (max-height:760px){
+  .team,.tname,.panel .hide-s,.prompts small,.lv{display:none}
+  .panel{top:3%;right:2%;left:auto;bottom:auto;width:min(32%,300px);max-height:58%;overflow:auto;pointer-events:auto}
+  .panel .head,.panel .stat,.panel .ab{padding:1dvh 1.3dvw}
+  .panel .nm{font-size:clamp(16px,4dvh,24px)}
+  .panel .ep,.stat{font-size:10px;letter-spacing:.04em}
+  .stat{gap:3px}.stat b{font-size:13px}
+  .plabel{top:4%;left:3%}.plabel b{font-size:12dvh}.plabel i{font-size:11px;letter-spacing:.06em}
+  .strip{height:21%;bottom:max(44px,12%)}
+  .prompts{bottom:0;height:max(44px,12%);gap:2dvw;font-size:clamp(11px,2dvw,15px)}
+  .prompts button{gap:4px}
+  .plate{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:1dvw}
+  .plate i{grid-column:1/-1}.plate.r em{order:2}.plate.r b{order:1}.plate.r i{order:3}
+}
+@media(orientation:landscape) and (max-height:460px){
+  .panel .sec,.panel .ab{display:none}
+  .row2{grid-template-columns:1fr}
+  .vsback{font-size:10px;bottom:1%}
 }
 @media (prefers-reduced-motion:reduce){#ui *,.wipe{transition-duration:.01s!important;animation-duration:.01s!important}}
 `;
@@ -161,8 +191,9 @@ export function createUI({ portraits }) {
       </div>
     </div>
     <div class="vs">
-      <div class="plate l" id="vsl" style="--c:var(--p1)"><em>P1</em><b></b><span></span></div>
-      <div class="plate r" id="vsr" style="--c:var(--p2)"><em>P2</em><b></b><span></span></div>
+      <div class="plate l" id="vsl" style="--c:var(--p1)"><em>P1</em><b></b><span></span><i></i></div>
+      <div class="plate r" id="vsr" style="--c:var(--p2)"><em>P2</em><b></b><span></span><i></i></div>
+      <div class="stick" id="stick"><i></i></div>
       <button class="vsback" id="vsback">Esc · Character select</button>
     </div>`;
   document.body.appendChild(root);
@@ -262,8 +293,8 @@ export function createUI({ portraits }) {
     mode(m) { S.mode = m; root.classList.toggle('versus', m === 'versus'); if (m === 'select') setTimeout(centerRail, 30); },
     showVersus(p1, p2) {
       const a = byId(p1), b = byId(p2);
-      $('#vsl b').textContent = a.name; $('#vsl span').textContent = a.epithet;
-      $('#vsr b').textContent = b.name; $('#vsr span').textContent = b.epithet;
+      $('#vsl b').textContent = a.name; $('#vsl span').textContent = a.health.toLocaleString('en-US') + ' HP';
+      $('#vsr b').textContent = b.name; $('#vsr span').textContent = b.health.toLocaleString('en-US') + ' HP';
     },
     /** slash-wipe transition; `mid` runs while the screen is fully covered */
     wipe(mid) {
