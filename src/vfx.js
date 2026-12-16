@@ -1,9 +1,23 @@
+import { PointLight } from 'three';
 // Official EffekseerForWebGL assets. Keep the renderer and the WASM context
 // on one canvas so effects share the arena depth buffer and bloom pass.
 const base = './assets/effekseer/';
 const files = { impact: 'ToonHit.efkefc', surge: 'ToonWater.efkefc', aura: 'Light.efkefc', beam: 'Laser02.efk' };
 
-export function createVFX(renderer, camera) {
+export function createVFX(renderer, camera, scene) {
+  // Keep one light in the shader layout even between hits.
+  const flash = new PointLight(0xffffff,0,3.8,2);
+  scene.add(flash);
+  function illuminate(pos,color,power) {
+    flash.position.set(pos.x,1.28,pos.z);
+    flash.color.setHex(color);
+    flash.intensity=power;
+  }
+  function dust(pos,size) {
+    const ring=spawn('impact',pos,.055,size*.72,2.4);
+    ring?.setScale(size*.82,size*.15,size*.82);
+    ring?.setAllColor(230,156,98,140);
+  }
   const api = window.effekseer;
   let context;
   const effects = {};
@@ -29,14 +43,38 @@ export function createVFX(renderer, camera) {
     handle.setSpeed(speed);
     return handle;
   }
+  let glow;
+  function charge(p) {
+    const a=p.action;
+    if (a?.name!=='beam' || a.t>.46) {
+      glow?.stop();
+      glow=null;
+      return;
+    }
+    if (!glow) glow=spawn('aura',p.pos,.06,.16,1.35);
+    const size=.13+a.charge*.12;
+    glow?.setScale(size,size,size);
+    glow?.setAllColor(65,186,255,215);
+    if (flash.intensity<2) illuminate(p.pos,0x41bcff,2+3*a.charge);
+  }
   function cue(name,pos,other,amount) {
     switch(name) {
+      case 'dash':
+        illuminate(pos,other==='goku'?0x56cfff:0xbe68ff,5);
+        dust(pos,.145);
+        break;
+      case 'land':
+        dust(pos,.19);
+        break;
       case 'guard':
       case 'counter':
+        illuminate(pos,0x69dfff,3);
         spawn('impact',pos,1.25,.1,2)?.setAllColor(80,210,255,255);
         break;
       case 'hit':
-        spawn('impact',pos,1.14,other >= 1000 ? .18 : .108,2);
+        illuminate(pos,0xffcd78,amount ? 10 : 4);
+        if (amount) dust(pos,.23);
+        spawn('impact',pos,1.14,amount ? .18 : .108,2);
         break;
       case 'beam':
       case 'serious': {
@@ -58,6 +96,7 @@ export function createVFX(renderer, camera) {
         break;
       case 'gate':
       case 'blink':
+        illuminate(pos,0x8daaff,5);
         spawn('aura',pos,.1,.18,3.5)?.setAllColor(140,155,255,225);
         break;
       case 'windup':
@@ -69,9 +108,9 @@ export function createVFX(renderer, camera) {
     }
   }
   return {
-    ready, cue, effects,
-    reset(){ context?.stopAll(); },
-    update(dt){ context?.update(dt*60); },
+    ready, cue, charge, effects,
+    reset(){ glow=null; flash.intensity=0; context?.stopAll(); },
+    update(dt){ flash.intensity*=Math.exp(-19*dt); context?.update(dt*60); },
     draw(){
       if (!context) return;
       context.setProjectionMatrix(camera.projectionMatrix.elements);

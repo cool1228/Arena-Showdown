@@ -4,7 +4,7 @@ const icons = [
   'M3 17L13 3L11 10H21L10 22L13 14H3ZM2 7H6M18 18H22',
   'M12 1L15 8L22 5L18 12L23 16L15 16L12 23L9 16L1 18L6 12L2 5L9 8Z'
 ];
-export function createHUD(back,rematch) {
+export function createHUD(back,rematch,readDirection) {
   const root=document.querySelector('.vs');
   const style=document.createElement('style');
   style.textContent=`
@@ -22,9 +22,9 @@ export function createHUD(back,rematch) {
   .skill output:empty{display:none}
   .rack .awake{grid-column:1/-1;height:clamp(22px,5dvh,30px);letter-spacing:.15em;border:1px solid #ffdb7677;font-size:10px;background:linear-gradient(90deg,#b1690a var(--fill),#070f1eee var(--fill))}
   .rack .ready{box-shadow:0 0 12px #ffc44b88;border-color:var(--gold)}
-  .actions{position:absolute;bottom:6%;right:3%;width:19%;display:flex;gap:5%;justify-content:end;align-items:end}
-  .actions button{width:min(52%,84px);aspect-ratio:1;border-radius:50%;font-size:clamp(9px,1.55dvw,14px)}
-  .actions button:first-child{width:min(43%,68px)}
+  .actions{position:absolute;bottom:6%;right:3%;width:19%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;justify-items:center;max-width:min(158px,40dvh)}
+  .actions button{width:100%;aspect-ratio:1;border-radius:50%;font-size:clamp(9px,1.55dvw,14px)}
+  .actions button:nth-child(2){border-bottom-color:var(--gold)}.actions button.cooling{opacity:.6}
   .vs button:active,.vs button.lit{background:#206181;border-color:white}
   .vs .stick{left:3%;width:min(18%,30dvh,146px)}
   .result{position:absolute;inset:0;background:#01051399;display:grid;place-content:center;text-align:center;gap:14px;font-size:clamp(32px,8dvh,68px);letter-spacing:.1em;color:var(--gold);pointer-events:auto}
@@ -41,7 +41,7 @@ export function createHUD(back,rematch) {
   root.insertAdjacentHTML('beforeend',`
     <div class="rack"><button class="awake"></button>${icons.map((d,i)=>`
       <button class="skill"><small>${i+1}</small><svg viewBox="0 0 24 24"><path d="${d}"/></svg><span></span><output></output></button>`).join('')}</div>
-    <div class="actions"><button>Guard<br>F</button><button>Strike<br>J</button></div>
+    <div class="actions"><button>Dash<br>K</button><button>Smash<br>L</button><button>Guard<br>F</button><button>Strike<br>J</button></div>
     <div class="callout"></div>
     <div class="result" hidden><strong></strong><button>Rematch</button><button>Character select</button></div>`);
   const slots=[...root.querySelectorAll('.skill')];
@@ -55,8 +55,10 @@ export function createHUD(back,rematch) {
   let fight;
   function press(i,on) {
     if (!fight || fight.over) return;
-    if(i===5) fight.blocking=on;
-    else if(i===6) fight.strike(on);
+    if(i===5 && on) fight.dash(readDirection());
+    else if(i===6 && on) fight.smash();
+    else if(i===7) fight.blocking=on;
+    else if(i===8) fight.strike(on);
     else if(on) fight.use(i);
     else if(i===0) fight.holding=false;
   }
@@ -65,12 +67,13 @@ export function createHUD(back,rematch) {
     el.onlostpointercapture=el.onpointercancel=el.onpointerup=()=>press(i,false);
     el.oncontextmenu=e=>e.preventDefault();
   });
-  const keys=['Digit1','Digit2','Digit3','Digit4','KeyG','KeyF','KeyJ'];
+  const keys=['Digit1','Digit2','Digit3','Digit4','KeyG','KeyK','KeyL','KeyF','KeyJ'];
   for(const type of ['keydown','keyup']) addEventListener(type,e=>{
     const i=keys.indexOf(e.code);
     if(fight && i>=0 && !e.repeat && !e.ctrlKey && !e.metaKey) press(i,type==='keydown');
   });
-  addEventListener('blur',()=>fight?.release());
+  for (const event of ['blur','pagehide']) addEventListener(event,()=>fight?.release());
+  document.addEventListener('visibilitychange',()=>fight?.release());
   function reset(next) {
     fight=next;
     result.hidden=true;
@@ -95,8 +98,11 @@ export function createHUD(back,rematch) {
     awake.classList.toggle('ready',hero.meter===100);
     label(awake,hero.boost?'AWAKENED · '+Math.ceil(hero.boost)+'s':hero.meter===100?'AWAKEN  [G]':'AWAKENING  ·  '+Math.floor(hero.meter)+'%');
     const a=hero.action;
-    actions[0].classList.toggle('lit',hero.guard);
-    actions[1].classList.toggle('lit',a?.name==='jab');
+    actions[0].classList.toggle('cooling',fight.dashCD>0);
+    actions[0].classList.toggle('lit',a?.name==='dash');
+    actions[1].classList.toggle('lit',a?.name==='smash');
+    actions[2].classList.toggle('lit',hero.guard);
+    actions[3].classList.toggle('lit',a?.name==='jab');
     label(status,over?'':a?.name==='beam' && fight.holding && a.charge<1?'CHARGE '+Math.round(a.charge*100)+'%':
       a?.name==='counter'?'COUNTER STANCE':hero.guard?'GUARD':cpu.guard?'ENEMY GUARD':cpu.action?.name==='combo' && cpu.action.t<.38?'INCOMING':'');
     if(over){ result.hidden=false; label(result.firstElementChild,hero.hp?'VICTORY':'DEFEAT'); }

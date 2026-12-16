@@ -54,7 +54,7 @@ export function walk(pos, target, input, step, result) {
 function fighter(id, pos) {
   const data = ROSTER.find(r => r.id === id);
   return { id, data, pos, hp:data.health, cd:[0,0,0,0], meter:0, boost:0,
-    stun:0, down:0, guard:false, action:null, push:{x:0,z:0}, steps:0, speed:0 };
+    air:0, lift:0, stun:0, down:0, guard:false, action:null, push:{x:0,z:0}, steps:0, speed:0 };
 }
 
 // Timings are in simulation seconds. Each impact fires once even on a slow frame.
@@ -68,10 +68,15 @@ const moves = {
   fission: [.88, .42],
   gate:    [.91, .50],
   serious: [1.64, .96],
-  jab:     [.43, .19],
+  jab:     [.38, .145],
+  smash:   [.64, .31],
+  dash:    [.24],
   combo:   [1.12, .38,.58,.80],
 };
 const kits = {goku:['beam','rush','blink','bomb'], garou:['counter','fission','gate','serious']};
+export function contactTime(action, index=1) {
+  return moves[action.name][index];
+}
 function start(p,name) {
   p.action = { name, t:0, charge:0, next:1, duration:moves[name][0] };
   p.guard = false;
@@ -86,7 +91,27 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
     chainWindow = .79;
     queuedStrike = false;
   }
-  const fight = {hero,cpu,over:false,warp:false,holding:false,blocking:false,attack:false,
+  const fight = {hero,cpu,dashCD:0,over:false,warp:false,holding:false,blocking:false,attack:false,
+    dash(input) {
+      if (fight.over || hero.stun || fight.dashCD || fight.blocking) return;
+      const a = hero.action;
+      // Only cancel recovery, never skip anticipation or repeat an impact.
+      if (a && (!['jab','smash'].includes(a.name) || a.next===1)) return;
+      start(hero,'dash');
+      const length = Math.hypot(input.x,input.y);
+      hero.action.dir = length > .12 ? {x:input.x/length,y:input.y/length} : {x:0,y:1};
+      fight.dashCD = 1.15;
+      queuedStrike = false;
+      effect('dash',pos,id);
+    },
+    smash() {
+      if (fight.over || hero.stun || fight.blocking) return;
+      const a = hero.action;
+      if (a && (a.name!=='jab' || a.next===1)) return;
+      start(hero,'smash');
+      chainWindow = 0;
+      queuedStrike = false;
+    },
     strike(on) {
       fight.attack=on;
       if (!on || fight.over || hero.stun || fight.blocking) return;
@@ -103,7 +128,7 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
     }
     const name = kits[id][slot];
     if (!name || hero.cd[slot]>0 || hero.action || (hero.stun && name!=='blink')) return;
-    hero.stun = hero.down = 0;
+    hero.stun = hero.down = hero.air = hero.lift = 0;
     hero.push = {x:0,z:0};
     hero.cd[slot] = hero.data.cooldowns[slot];
     chainWindow = 0;
@@ -114,6 +139,7 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
   }
   function hit(p,q,amount,force,stun,options={}) {
     if (fight.over || (q.action?.name==='blink' && q.action.t < .32)) return;
+    if (q.action?.name==='dash' && q.action.t<.13) return;
     if (options.melee && q.action?.name==='counter') {
       start(q,'chops');
       p.action=null;
@@ -133,9 +159,12 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
       q.guard = false;
       q.stun = stun;
       q.down = options.slam ? stun : 0;
+      if (options.launch) q.lift=4.4;
+      if (options.slam) q.lift=-6;
     }
-    effect(blocked?'guard':'hit',q.pos,damage);
+    effect(blocked?'guard':'hit',q.pos,damage,!blocked && (options.launch || options.slam || damage>=1000));
     if (!q.hp) {
+      q.air=q.lift=0;
       fight.over=true;
       fight.release();
       p.action=null;
@@ -147,9 +176,15 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
     const d = distance(p.pos,q.pos);
     const melee = {melee:true};
     switch (a.name) {
-      case 'beam':
-        effect('beam',p.pos,q.pos,a.charge);
-        hit(p,q,1800 + 900*a.charge,2.45,.53); break;
+      case 'beam': {
+        const dx=q.pos.x-p.pos.x, dz=q.pos.z-p.pos.z;
+        const along=dx*a.aim.x+dz*a.aim.z;
+        const offset=Math.abs(dx*a.aim.z-dz*a.aim.x);
+        const end={x:p.pos.x+a.aim.x*d,z:p.pos.z+a.aim.z*d};
+        effect('beam',p.pos,end,a.charge);
+        if (along>0 && offset<=.42+.16*a.charge) hit(p,q,1800+900*a.charge,2.45,.53);
+        break;
+      }
       case 'rush':
         if (d<1.85) hit(p,q,last?1100:340,last?1.35:0,last?.87:.34,{melee:true,slam:last});
         break;
@@ -170,10 +205,13 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
       case 'serious':
         effect('serious',p.pos,q.pos);
         hit(p,q,3710,3,1,{breaks:true,slam:true}); break;
+      case 'smash':
+        if (d<1.68) hit(p,q,1120,2.05,.72,{melee:true,launch:true,breaks:true});
+        break;
       case 'jab':
         if (d<1.58) {
           const finisher = a.chain === 2;
-          hit(p,q,490,finisher ? 1.25 : .12,finisher ? .48 : .27,melee);
+          hit(p,q,490,finisher ? 1.25 : .12,finisher ? .58 : .30,{melee:true,launch:finisher});
         } else chainWindow = 0;
         break;
       case 'combo':
@@ -187,8 +225,20 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
       a.charge=Math.min(1,a.charge+dt/.85);
       return;
     }
+    const before = a.t;
     a.t+=dt;
+    if (a.name==='dash') {
+      const ease = t=>1-(1-Math.min(1,t/.19))**3;
+      walk(p.pos,q.pos,a.dir,1.75*(ease(a.t)-ease(before)),{});
+    }
+    if (a.name==='jab' || a.name==='smash') {
+      const contact = contactTime(a);
+      const step = Math.min(contact,a.t)-Math.min(contact,before);
+      const reach = a.name==='smash' ? .65 : .27;
+      shift(p.pos,direction(p.pos,q.pos),clamp(distance(p.pos,q.pos)-SPACING,reach*step/contact));
+    }
     const dir=direction(p.pos,q.pos);
+    if (a.name==='beam' && a.t>=.34 && !a.aim) a.aim=dir;
     if (a.name==='rush' && a.t-dt<.28) {
       const travel = Math.min(dt,.28-a.t+dt)*11;
       shift(p.pos,dir,clamp(distance(p.pos,q.pos)-SPACING,travel));
@@ -217,7 +267,13 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
   function tick(dt) {
     fight.warp=false;
     if (fight.over) return;
+    fight.dashCD=Math.max(0,fight.dashCD-dt);
     for (const p of [hero,cpu]) {
+      if (p.air || p.lift) {
+        p.lift-=18*dt;
+        p.air=Math.max(0,p.air+p.lift*dt);
+        if (!p.air) { p.lift=0; effect('land',p.pos); }
+      }
       p.stun=Math.max(0,p.stun-dt);
       p.down=Math.max(0,p.down-dt);
       p.boost=Math.max(0,p.boost-dt);

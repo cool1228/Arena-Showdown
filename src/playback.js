@@ -1,3 +1,4 @@
+import { contactTime } from './combat.js';
 import { AnimationClip, AnimationMixer, LoopOnce } from 'three';
 
 export async function loadClips(id) {
@@ -9,18 +10,16 @@ export async function loadClips(id) {
 // Imported clip cues, in seconds from the start of the combat action.
 // Combat owns the damage windows. Playback never applies hits or changes locks.
 const jab = 'Punch_Jab', cross = 'Punch_Cross';
-const block = 'CMU_Left_Blocks', flurry = 'CMU_Left_Punch_Sequence';
+const block = 'CMU_Left_Blocks';
 const strikes = [jab,cross,'CMU_Lunge_Punch'];
+// Fraction of each imported take at maximum forward wrist extension.
+const reach = {Punch_Jab:.25, Punch_Cross:.29, CMU_Lunge_Punch:.56, CMU_Oiduki:.99};
+const smooth = x=>x*x*(3-2*x);
 const cues = {
-  combo: [[0, 'CMU_Punch_Stance'], [.24, flurry], [.91, 'Punch_Enter']],
-  rush: [[0, 'CMU_Punch_Stance'], [.18, flurry], [.65, jab], [.83, cross]],
-  chops: [[0, 'CMU_Shuto'], [.2, flurry], [.55, cross]],
+  dash: [[0,'Jump_Loop'],[.16,'Jump_Land']],
   counter: [[0, block], [.24, 'CMU_Punch_Stance']],
-  fission: [[0, 'CMU_Oiduki']],
-  serious: [[0, 'CMU_Punch_Stance'], [.51, 'CMU_Oiduki'], [1.38, 'Punch_Enter']],
   gate: [[0, 'Jump_Loop'], [.29, 'CMU_Shuto'], [.61, 'Jump_Land']],
-  blink: [[0, 'CMU_Punch_Stance'], [.12, 'CMU_Lunge_Punch']],
-  beam: [[0, 'Spell_Simple_Enter'], [.28, 'Spell_Simple_Shoot']],
+  beam: [[0, 'Spell_Simple_Enter'], [.405, 'Spell_Simple_Shoot']],
   bomb: [[0, 'Spell_Simple_Enter'], [.5, 'Spell_Simple_Idle_Loop'], [1.28, 'Spell_Simple_Shoot']],
 };
 
@@ -47,7 +46,7 @@ export function bindClips(model, clips, idle) {
     }
     next.reset().setEffectiveTimeScale(1);
     fadeTime = 0;
-    fadeLength = duration ? Math.min(.085,duration*.35) : .14;
+    fadeLength = duration ? Math.min(.065,duration*.28) : .105;
     next.clampWhenFinished = true;
     const loop = name === 'Idle' || name.endsWith('_Loop');
     if (!loop) next.setLoop(LoopOnce, 1);
@@ -98,8 +97,28 @@ export function bindClips(model, clips, idle) {
     else if (p?.stun) play('Hit_Chest','hit');
     else if (p?.action) {
       const a = p.action;
-      if (a.name === 'jab') {
-        play(strikes[a.chain], 'strike'+a.chain, a.duration, a);
+      if (['jab','smash','rush','combo','chops','blink','fission','serious'].includes(a.name)) {
+        const index = contactTime(a,a.next) ? a.next : a.next-1;
+        const hit = contactTime(a,index);
+        const start = index===1 ? 0 : contactTime(a,index-1);
+        const end = contactTime(a,index+1) ?? a.duration;
+        const heavy = ['smash','fission','serious'].includes(a.name);
+        const name = heavy ? 'CMU_Oiduki' : a.name==='jab' ? strikes[a.chain] :
+          contactTime(a,index+1) ? strikes[(index-1)%2] : 'CMU_Lunge_Punch';
+        // Keep the contact pose through hit-stop. Only start the following
+        // swing once the previous impact has actually been displayed.
+        const n = a.next>1 && a.t-start<.025 && index>1 ? index-1 : index;
+        const clip = n===index ? name : strikes[(n-1)%2];
+        play(clip, a.name+n, hit-start, a);
+        const extension = reach[clip];
+        const u = Math.min(1,(a.t-start)/(hit-start));
+        const recovery = smooth(Math.max(0,Math.min(1,(a.t-hit)/(end-hit))));
+        const phase = n!==index ? extension : a.t<=hit ?
+          extension*(.18*u+.82*u**3) :
+          // The straight punch ends fully extended. Retract along its take.
+          heavy ? extension*(1-.65*recovery) : extension+(1-extension)*recovery;
+        current.paused = true;
+        current.time = phase*current.getClip().duration;
       } else if (a.name === 'beam' && a.charge && !a.t) {
         play('Spell_Simple_Idle_Loop','charge');
       } else {
@@ -113,7 +132,7 @@ export function bindClips(model, clips, idle) {
     else if (speed > .08) play('ClassicFloat_Loop','float');
     else play(idle,'idle');
     fadeTime += dt;
-    const remaining = Math.max(0,1-fadeTime/fadeLength);
+    const remaining = 1-smooth(Math.min(1,fadeTime/fadeLength));
     let weight = 1;
     for (const [action,initial] of sources) {
       if (!remaining) action.stop();

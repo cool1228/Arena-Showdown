@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export function movementInput(stick, active) {
   const keys = new Set(), touch = new THREE.Vector2();
-  let pointer = null;
+  let pointer = null, rect;
   function release() {
     pointer = null;
     touch.set(0, 0);
@@ -11,14 +11,16 @@ export function movementInput(stick, active) {
   function reset() { release(); keys.clear(); }
   function drag(e) {
     if (pointer !== e.pointerId) return;
-    const rect = stick.getBoundingClientRect(), radius = rect.width * .32;
+    const radius = rect.width * .32;
     touch.set(e.clientX - rect.left - rect.width / 2, rect.top + rect.height / 2 - e.clientY)
       .divideScalar(radius).clampLength(0, 1);
     stick.firstElementChild.style.transform = `translate(${radius * touch.x}px,${-radius * touch.y}px)`;
-    touch.setLength(Math.max(0, (touch.length() - .1) / .9));
+    touch.setLength(Math.max(0, (touch.length() - .065) / .935));
   }
   stick.onpointerdown = e => {
     if (pointer !== null || !active()) return;
+    rect = stick.getBoundingClientRect();
+    if (!rect.width) return;
     pointer = e.pointerId;
     stick.setPointerCapture(pointer);
     drag(e);
@@ -28,7 +30,8 @@ export function movementInput(stick, active) {
     if (pointer === e.pointerId) release();
   };
   addEventListener('blur', reset);
-  addEventListener('orientationchange', release);
+  addEventListener('resize', release);
+  stick.oncontextmenu = e=>e.preventDefault();
   document.addEventListener('visibilitychange', reset);
   addEventListener('keydown', e => {
     if (!active() || e.metaKey || e.ctrlKey || e.altKey || !/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(e.code)) return;

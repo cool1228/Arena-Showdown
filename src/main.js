@@ -1,5 +1,5 @@
 /*  ARENA SHOWDOWN – premium presentation of the supplied arena + two fighters.
-    Rendering: PBR + lava-baked IBL, 4k PCF shadows, GTAO, depth of field, bloom, SMAA, MSAA.
+    Rendering: PBR + lava-baked IBL, PCF shadows, GTAO, depth of field, bloom, SMAA.
     QA URL flags (invisible to normal use):  ?shot  deterministic frame · ?t=sec · ?cam=x,y,z,tx,ty,tz[,fov] · ?dpr=n · ?debug  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -13,6 +13,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { movementInput } from './movement.js';
 import { createFight, walk } from './combat.js';
 import { createHUD } from './hud.js';
+import { createTrails } from './trails.js';
 import { createVFX } from './vfx.js';
 import { loadClips, bindClips } from './playback.js';
 import { createUI } from './ui.js';
@@ -38,7 +39,8 @@ const barFill = document.querySelector('#bar i');
    ────────────────────────────────────────────────────────────── */
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
 const touchDevice = matchMedia('(any-pointer: coarse)').matches;
-const PR = Math.min(window.devicePixelRatio || 1, Q.has('dpr') ? +Q.get('dpr') : touchDevice ? 1.5 : 2);
+let performanceMode = Q.get('quality') === 'low';
+const PR = Math.min(window.devicePixelRatio || 1, Q.has('dpr') ? +Q.get('dpr') : performanceMode ? 1 : touchDevice ? 1.5 : 2);
 renderer.setPixelRatio(PR);
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -288,7 +290,7 @@ const key = new THREE.DirectionalLight(0xdbe5ff, 3.3);
 key.position.set(-5.5, 9.0, 6.5);
 key.target.position.set(0, 1.0, 0);
 key.castShadow = true;
-key.shadow.mapSize.setScalar(touchDevice ? 2048 : 4096);
+key.shadow.mapSize.setScalar(performanceMode ? 512 : touchDevice ? 1024 : 2048);
 Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 2, far: 30 });
 key.shadow.bias = -0.00025; key.shadow.normalBias = 0.025; key.shadow.radius = 3;
 scene.add(key, key.target);
@@ -312,11 +314,11 @@ spot(0xfff0dc, 9, -FIGHT_HALF_GAP); spot(0xcfe0ff, 9, FIGHT_HALF_GAP);
    POST-PROCESSING
    ────────────────────────────────────────────────────────────── */
 const W = () => window.innerWidth, H = () => window.innerHeight;
-const rt = new THREE.WebGLRenderTarget(W() * PR, H() * PR, { type: THREE.HalfFloatType, samples: touchDevice ? 0 : 4 });
+const rt = new THREE.WebGLRenderTarget(W() * PR, H() * PR, { type: THREE.HalfFloatType, samples: 0 });
 const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(PR);
 composer.setSize(W(), H());
-const vfx = createVFX(renderer,camera);
+const vfx = createVFX(renderer,camera,scene);
 class ArenaPass extends RenderPass {
   render(...args) {
     super.render(...args);
@@ -345,7 +347,7 @@ composer.addPass(new SMAAPass(W() * PR, H() * PR));
 const D2R = Math.PI / 180;
 const _tgt = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let impact = 0;
+let impact = 0, hitStop = 0;
 function versusShot() {
   const {hero,cpu} = fight;
   const pos = hero.pos;
@@ -355,7 +357,7 @@ function versusShot() {
   const a = hero.action;
   // Brief profile shot during the windup. Ease back before the hit so
   // knockback and the direction of movement remain readable.
-  const contact = {bomb:1.58, serious:.96, fission:.42, rush:.99}[a?.name];
+  const contact = {bomb:1.58, serious:.96, fission:.42, rush:.99, smash:.31}[a?.name];
   const progress = contact ? a.t/contact : 0;
   const shot = reducedMotion.matches || narrow<1 ? 0 :
     THREE.MathUtils.smoothstep(progress,0,.37)*(1-THREE.MathUtils.smoothstep(progress,.58,.99));
@@ -368,8 +370,8 @@ function versusShot() {
   _tgt.pos.copy(pos).addScaledVector(forward,-distance*Math.cos(angle)).addScaledVector(right,distance*Math.sin(angle));
   _tgt.pos.y = 1.92 - cut*.92 + impact*.1;
   _tgt.look.copy(pos).addScaledVector(forward,Math.min(1.38,gap*.46)*(1-.58*cut));
-  _tgt.look.y = .82 + hover*.38 + cut*.58;
-  _tgt.fov = 43 + (1-narrow)*25 - cut*3 + impact*3;
+  _tgt.look.y = .82 + .34*Math.max(hero.air,cpu.air) + hover*.38 + cut*.58;
+  _tgt.fov = 43 + (1-narrow)*25 - cut*3 + impact*5 + (a?.name==='dash' && !reducedMotion.matches ? 3 : 0);
   return _tgt;
 }
 /** Character-select portrait: waist-up, from the fighter's front-right, centred between the UI panels. */
@@ -398,11 +400,22 @@ function updateCamera(t, dt) {
     const k = SHOT ? 1 : 1 - Math.exp(-dt * (game.stage === 'select' ? 3.4 : 16));
     camState.pos.lerp(tg.pos, k); camState.look.lerp(tg.look, k); camState.fov += (tg.fov - camState.fov) * k;
   }
+  if (fight) {
+    // A straight camera blend across a teleport or fast orbit can cross a rig.
+    for (const {pos} of [fight.hero,fight.cpu]) {
+      const dx=camState.pos.x-pos.x, dz=camState.pos.z-pos.z;
+      if (dx*dx+dz*dz<2.25) camState.pos.copy(tg.pos);
+    }
+  }
   const dofT = game.stage === 'select' ? 1 : 0;
   camState.dof = camState.snap === false && !SHOT ? camState.dof + (dofT - camState.dof) * (1 - Math.exp(-dt * 3)) : dofT;
   bokeh.uniforms.aperture.value = 0.00055 * camState.dof; bokeh.uniforms.maxblur.value = 0.016 + 0.008 * camState.dof;
   camera.aspect = W() / H(); camera.fov = camState.fov; camera.updateProjectionMatrix();
   camera.position.copy(camState.pos); camera.lookAt(camState.look);
+  if (fight && impact>0 && !reducedMotion.matches) {
+    camera.translateX(.055*impact*impact*Math.sin(125*t));
+    camera.translateY(.038*impact*impact*Math.cos(163*t));
+  }
   bokeh.uniforms.focus.value = camera.position.distanceTo(camState.look);
 }
 if (Q.has('cam')) { const v = Q.get('cam').split(',').map(Number); window.__freeCam = v; }
@@ -455,6 +468,14 @@ for (const [id, fighter] of Object.entries(fighters)) {
   pivot.add(fighter.wrap);
   scene.add(pivot);
   fighter.pivot = pivot;
+  fighter.glow = [];
+  fighter.wrap.traverse(node=>{
+    const m=node.material;
+    if (m?.emissive && !m.userData.outline) {
+      fighter.glow.push({m,base:m.emissive.clone(),strength:m.emissiveIntensity});
+    }
+  });
+  fighter.trails = createTrails(scene,fighter,id==='goku'?0x65dfff:0xc075ff);
   fighter.selectOffset = fighter.wrap.position.clone();
   fighter.home = pivot.position.clone();
   fighter.floor = platformHeightAt(pivot.position.x, 0);
@@ -462,12 +483,12 @@ for (const [id, fighter] of Object.entries(fighters)) {
 }
 for (const [id,model] of Object.entries({goku,garou})) {
   model.addEventListener('animationstart', ({cue}) => {
-    if (fight && game.p1 === id && ['charge','bomb0','serious0'].includes(cue)) {
+    if (fight && game.p1 === id && ['bomb0','serious1'].includes(cue)) {
       vfx.cue('windup',fight.hero.pos,id);
     }
   });
 }
-const hud = createHUD(() => ui.onVersusBack(), enterArena);
+const hud = createHUD(() => ui.onVersusBack(), enterArena, ()=>input.read(stick));
 let fight;
 const input = movementInput(document.querySelector('#stick'), () => game.stage === 'versus');
 const stick = new THREE.Vector2(), velocity = new THREE.Vector2();
@@ -476,11 +497,16 @@ const forward = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE
 
 function resetPositions() {
   input.reset();
-  impact = 0;
+  hitStop = impact = 0;
   vfx.reset();
   velocity.set(0, 0);
   travel.set(0,0);
   for (const c of Object.values(fighters)) {
+    c.trails.reset();
+    for (const {m,base,strength} of c.glow) {
+      m.emissive.copy(base);
+      m.emissiveIntensity=strength;
+    }
     c.wrap.position.copy(c.selectOffset);
     c.pivot.position.copy(c.home);
     c.pivot.rotation.y = 0;
@@ -490,35 +516,66 @@ function resetPositions() {
 function move(dt) {
   const player = fighters[game.p1], opponent = fighters[game.p2];
   const pos = player.pivot.position, target = opponent.pivot.position;
-  pos.y = target.y = 0;
 
   const {hero,cpu} = fight;
   const pace = player === gokuC ? 2.1 : 2.8;
   input.read(stick);
-  travel.set(0,0);
   // Resolve the facing basis at short intervals even when rendering slows.
-  const steps = Math.max(1,Math.ceil(dt*60));
+  const frozen = Math.min(dt, hitStop);
+  hitStop -= frozen;
+  dt -= frozen;
+  if (dt<=0) return;
+  travel.set(0,0);
+  const steps = Math.max(1,Math.ceil(dt*120));
   const h = dt/steps;
+  let simulated = 0;
   for (let i=0; i<steps; i++) {
     if (hero.action || hero.stun || fight.over) velocity.set(0,0);
-    else velocity.lerp(stick, 1-Math.exp(-18*h));
+    else velocity.lerp(stick, 1-Math.exp(-(velocity.dot(stick)<=0 ? 48 : 30)*h));
     walk(pos,target,velocity,pace*h*(fight.blocking ? .38 : 1),resolved);
     travel.add(resolved);
     fight.tick(h);
+    simulated++;
     if (fight.warp) camState.snap = 'warp';
+    if (hitStop>0) {
+      hitStop=Math.max(0,hitStop-(steps-simulated)*h);
+      break;
+    }
   }
-  travel.divideScalar(steps);
+  dt=simulated*h;
+  travel.divideScalar(simulated);
   forward.subVectors(target, pos).setY(0).normalize();
   right.crossVectors(forward, up);
   const yaw = Math.atan2(forward.x, forward.z);
   // In battle the clips face local +Z. The portrait yaw was measured
   // from a turned hip pose and must not be used for aiming attacks.
-  player.pivot.rotation.y = yaw - player.wrap.rotation.y;
-  opponent.pivot.rotation.y = yaw + Math.PI - opponent.wrap.rotation.y;
-  pos.y = platformHeightAt(pos.x, pos.z) - player.floor;
-  target.y = platformHeightAt(target.x, target.z) - opponent.floor;
+  function face(c,angle) {
+    const delta=angle-c.wrap.rotation.y-c.pivot.rotation.y;
+    const gain=camState.snap ? 1 : 1-Math.exp(-40*dt);
+    c.pivot.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*gain;
+  }
+  const aim=hero.action?.aim;
+  face(player,aim ? Math.atan2(aim.x,aim.z) : yaw);
+  face(opponent,yaw+Math.PI);
+  pos.y = platformHeightAt(pos.x, pos.z) - player.floor + hero.air;
+  target.y = platformHeightAt(target.x, target.z) - opponent.floor + cpu.air;
   player.playback.update(hero, travel.length(), dt, travel);
   opponent.playback.update(cpu, fight.over ? 0 : cpu.speed / (opponent === gokuC ? 2.1 : 2.8), dt);
+  // Use the fighter's PBR emissive shader so the aura follows the skinned pose.
+  const action=hero.action;
+  const glow=action?.name==='beam' && action.t<.46 ? .2+action.charge*.65 :
+    action?.name==='dash' ? .6*(1-action.t/action.duration) : hero.boost ? .15 : 0;
+  for (const {m,base,strength} of player.glow) {
+    m.emissive.copy(base);
+    m.emissiveIntensity=strength;
+    if (glow) {
+      m.emissive.setHex(hero.id==='goku' ? 0x249fff : 0xad63ff);
+      m.emissiveIntensity=glow+(m.emissiveMap ? strength : 0);
+    }
+  }
+  vfx.charge(hero);
+  player.trails.update(hero,dt);
+  opponent.trails.update(cpu,dt);
 }
 
 ui.setHover(game.hover, true);
@@ -539,7 +596,10 @@ ui.onBack = () => {
 };
 function onCombatCue(cue, position, other, amount) {
   vfx.cue(cue,position,other,amount);
-  if (cue === 'hit' && !reducedMotion.matches) impact = other >= 1000 ? 1 : .32;
+  if (cue === 'hit') {
+    hitStop = amount ? .067 : .044;
+    if (!reducedMotion.matches) impact = amount ? 1 : .32;
+  }
   scene.dispatchEvent({ type: 'combatcue', cue, position: { x: position.x, y: position.y ?? 0, z: position.z } });
 }
 
@@ -552,7 +612,7 @@ function enterArena() {
   ui.showVersus(game.p1, game.p2);
   hud.reset(fight);
   bokeh.enabled = false;
-  gtao.enabled = !touchDevice;
+  gtao.enabled = false;
   game.stage = camState.snap = 'versus';
   ui.mode(game.stage);
 }
@@ -594,13 +654,22 @@ let curPR = PR, acc = 0, nAcc = 0, adaptCooldown = 0;
 function adapt(rawDt) {
   if (SHOT || !ready || revealT < 1) return;
   acc += rawDt; nAcc++; adaptCooldown -= rawDt;
-  if (nAcc >= 90) {
+  if (nAcc >= 45 || (nAcc >= 10 && acc > 1)) {
     const avg = acc / nAcc; acc = 0; nAcc = 0;
-    if (avg > 1 / 40 && curPR > 1 && adaptCooldown <= 0) {
-      curPR = Math.max(1, curPR - 0.5); adaptCooldown = 3;
+    if (fight && avg>1/32 && curPR<=1 && adaptCooldown<=0) performanceMode=true;
+    if (avg > 1 / 52 && curPR > .75 && adaptCooldown <= 0) {
+      curPR = Math.max(.75, curPR - .25); adaptCooldown = 3;
       renderer.setPixelRatio(curPR); composer.setPixelRatio(curPR); onResize();
     }
   }
+}
+function drawScene() {
+  if (!performanceMode) return composer.render();
+  // Skip the half-float post chain on slow devices. Effekseer still
+  // draws against the same WebGL depth buffer as the arena.
+  renderer.setRenderTarget(null);
+  renderer.render(scene,camera);
+  if (fight) vfx.draw();
 }
 function frame() {
   const rawDt = clock.getDelta(); adapt(rawDt);
@@ -611,7 +680,7 @@ function frame() {
   update(t, dt);
   updateCamera(t, dt);
   if (window.__freeCam) { const v = window.__freeCam; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]); if (v[6]) { camera.fov = v[6]; camera.updateProjectionMatrix(); } }
-  composer.render();
+  drawScene();
   if (!ready) { ready = true; veil.classList.add('gone'); window.__frames = 0; }
   window.__frames++;
   if (SHOT && window.__frames >= 3) { document.title = 'done'; return; }
@@ -623,6 +692,6 @@ function onResize() {
   gtao.setSize(W() * curPR, H() * curPR); bokeh.setSize(W() * curPR, H() * curPR);
 }
 window.addEventListener('resize', onResize);
-if (SHOT || Q.has('debug')) window.__render = () => { composer.render(); };
+if (SHOT || Q.has('debug')) window.__render = drawScene;
 if (SHOT || Q.has('debug')) window.__debug = { vfx, get fight(){return fight;}, update, updateCamera, enterArena, game, THREE, gokuMixer, gokuDur, key, composer, renderer, scene, camera, goku: gokuC, garou: garouC, arenaMeshes, garouMats, platformHeightAt };
 frame();

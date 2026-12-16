@@ -164,9 +164,6 @@ const CSS = `
 `;
 
 export function createUI({ portraits }) {
-  const font = document.createElement('link');
-  font.rel = 'stylesheet'; font.href = 'https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;500;600;700&display=swap';
-  document.head.appendChild(font);
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
 
   const root = document.createElement('div'); root.id = 'ui';
