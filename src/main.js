@@ -1,4 +1,4 @@
-/*  ARENA SHOWDOWN – premium presentation of the supplied arena + two fighters (idle only).
+/*  ARENA SHOWDOWN – premium presentation of the supplied arena + two fighters.
     Rendering: PBR + lava-baked IBL, 4k PCF shadows, GTAO, depth of field, bloom, split-tone grade, SMAA, MSAA.
     QA URL flags (invisible to normal use):  ?shot  deterministic frame · ?t=sec · ?cam=x,y,z,tx,ty,tz[,fov] · ?dpr=n · ?debug  */
 import * as THREE from 'three';
@@ -11,6 +11,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { movementInput, cosmicTrail } from './movement.js';
 import { createUI } from './ui.js';
 
 /* ──────────────────────────────────────────────────────────────
@@ -89,6 +90,23 @@ arena.traverse(o => { if (o.isMesh) arenaMeshes[o.name] = o; });
 const PLATFORM_TOP_LOCAL = 0.07;                     // measured by raycast on the platform mesh
 arenaRoot.position.y = -PLATFORM_TOP_LOCAL * ARENA_SCALE;   // platform surface sits at y = 0
 arenaRoot.updateMatrixWorld(true);
+
+// The decorative spikes share the platform mesh. Keep the original index
+// for selection and omit elevated triangles for unobstructed orbit shots.
+const platform = arenaMeshes.base_Main_Base_0;
+const platformIndex = platform.geometry.index;
+function floorIndex() {
+  const vertices = platform.geometry.attributes.position;
+  const point = new THREE.Vector3(), indices = [];
+  const elevated = Array.from({ length: vertices.count }, (_, i) =>
+    point.fromBufferAttribute(vertices, i).applyMatrix4(platform.matrixWorld).y > .3);
+  for (let i = 0; i < platformIndex.count; i += 3) {
+    const triangle = platformIndex.array.subarray(i, i + 3);
+    if (!triangle.some(index => elevated[index])) indices.push(...triangle);
+  }
+  return new THREE.Uint16BufferAttribute(indices, 1);
+}
+const clearFloor = floorIndex();
 
 const timeU = { value: 0 };
 function lavaMaterial(mat, { base = 0.0, lo = 0.28, hi = 0.62, intensity = 2.0, pulse = 0.12 } = {}) {
@@ -248,7 +266,7 @@ const garouC = placeCharacter(garou, {
 class ProceduralIdle {
   constructor(bones, wrap, dir) {
     this.bones = bones;
-    this.order = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
+    this.order = ['Hips', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
       'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand']
       .filter(k => bones[k]);
     this.rest = {}; this.order.forEach(k => this.rest[k] = bones[k].quaternion.clone());
@@ -503,58 +521,52 @@ composer.addPass(new ShaderPass(GradeShader));
 composer.addPass(new SMAAPass(W() * PR, H() * PR));
 
 /* ──────────────────────────────────────────────────────────────
-   CAMERA – 3/4 fighting-game framing with a very slow cinematic drift
+   CAMERA – opponent lock and roster portraits
    ────────────────────────────────────────────────────────────── */
 const D2R = Math.PI / 180;
-const lookAt = new THREE.Vector3(0.0, 1.05, 0);
-const camBase = { az: D2R * (Q.has('az') ? +Q.get('az') : 8), el: D2R * (Q.has('el') ? +Q.get('el') : 2.2) };
-const camDist = 5.9;
 const _tgt = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30 };
-
-/** Versus framing: both fighters, 3/4 view, with a very slow drift. */
-function versusShot(t) {
-  const aspect = W() / H();
-  const halfW = 1.95;
-  let fov = 30, dist = camDist;
-  const needV = 2 * Math.atan((halfW / dist) / aspect) / D2R;
-  if (needV > fov) {                                   // narrow screens: widen the lens first, then back off (never past the rim)
-    fov = Math.min(needV, 66);
-    dist = Math.min(Math.max(dist, halfW / (Math.tan(fov * D2R / 2) * aspect)), 6.2);
-  }
-  const sw = SHOT ? 0 : 1;
-  const az = camBase.az + sw * D2R * 3.2 * Math.sin(t * 0.11);
-  const el = camBase.el + sw * D2R * 0.9 * Math.sin(t * 0.17 + 1.0);
-  _tgt.pos.set(Math.sin(az) * Math.cos(el) * dist, lookAt.y + Math.sin(el) * dist + 0.25, Math.cos(az) * Math.cos(el) * dist);
-  _tgt.look.copy(lookAt); _tgt.look.x += sw * 0.06 * Math.sin(t * 0.13); _tgt.look.y += sw * 0.03 * Math.sin(t * 0.21);
-  _tgt.fov = fov; return _tgt;
+function versusShot() {
+  const pos = fighters[game.p1].pivot.position;
+  const gap = pos.distanceTo(fighters[game.p2].pivot.position);
+  const narrow = Math.min(1, W() / H());
+  const offset = (1.95 + .8 * Math.max(0, 2 - gap)) * narrow;
+  _tgt.pos.copy(pos).addScaledVector(forward, -3.65 - gap * .13).addScaledVector(right, offset);
+  _tgt.pos.y = 2.12;
+  _tgt.look.copy(pos).addScaledVector(forward, gap * .45);
+  _tgt.look.y = 1.02;
+  _tgt.fov = 42 + (1 - narrow) * 22;
+  return _tgt;
 }
 /** Character-select portrait: waist-up, from the fighter's front-right, centred between the UI panels. */
+// Goku's baked guard turns his head to the left relative to his hips.
+const guardTurn = -30 * D2R;
 const SEL_SHOT = { goku: { lookY: 1.18, off: [1.9, 2.3], fov: 30 }, garou: { lookY: 1.28, off: [2.1, 2.6], fov: 30 } };
 function selectShot(id, t) {
   const c = id === 'goku' ? gokuC : garouC, cfg = SEL_SHOT[id];
-  const hips = new THREE.Vector3(); c.bones.Hips.getWorldPosition(hips);
+  const hips = c.home;
   const fwd = hips.x < 0 ? 1 : -1;                      // fighters face the centre of the platform
   const narrow = W() / H() < 1.2, sw = SHOT ? 0 : 1;
   const k = narrow ? 1.35 : 1;
   const look = new THREE.Vector3(hips.x + fwd * 0.03, cfg.lookY, 0);
   const sway = sw * Math.sin(t * 0.25) * 0.14;
   _tgt.pos.set(look.x + fwd * cfg.off[0] * k + sway, look.y + 0.14, cfg.off[1] * k);
+  if (id === 'goku') c.pivot.rotation.y = Math.atan2(_tgt.pos.x - c.home.x, _tgt.pos.z) - c.yaw + guardTurn;
   _tgt.look.copy(look); _tgt.fov = narrow ? cfg.fov + 8 : cfg.fov; return _tgt;
 }
 const camState = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30, snap: 'intro', dof: 1 };
 function updateCamera(t, dt) {
-  const tg = game.stage === 'select' ? selectShot(game.hover, t) : versusShot(t);
+  const tg = game.stage === 'select' ? selectShot(game.hover, t) : versusShot();
   if (camState.snap) {
     camState.pos.copy(tg.pos); camState.look.copy(tg.look); camState.fov = tg.fov;
     if (camState.snap === 'intro' && !SHOT) { camState.pos.add(new THREE.Vector3(0.7, 0.35, 1.9)); camState.fov += 6; }   // slow push-in on first reveal
     camState.snap = false;
   } else {
-    const k = SHOT ? 1 : 1 - Math.exp(-dt * 3.4);
+    const k = SHOT ? 1 : 1 - Math.exp(-dt * (game.stage === 'select' ? 3.4 : 12));
     camState.pos.lerp(tg.pos, k); camState.look.lerp(tg.look, k); camState.fov += (tg.fov - camState.fov) * k;
   }
   const dofT = game.stage === 'select' ? 1 : 0;
   camState.dof = camState.snap === false && !SHOT ? camState.dof + (dofT - camState.dof) * (1 - Math.exp(-dt * 3)) : dofT;
-  bokeh.uniforms.aperture.value = 0.00013 + 0.00042 * camState.dof; bokeh.uniforms.maxblur.value = 0.016 + 0.008 * camState.dof;
+  bokeh.uniforms.aperture.value = 0.00055 * camState.dof; bokeh.uniforms.maxblur.value = 0.016 + 0.008 * camState.dof;
   camera.aspect = W() / H(); camera.fov = camState.fov; camera.updateProjectionMatrix();
   camera.position.copy(camState.pos); camera.lookAt(camState.look);
   bokeh.uniforms.focus.value = camera.position.distanceTo(camState.look);
@@ -569,29 +581,6 @@ if (Q.has('cam')) { const v = Q.get('cam').split(',').map(Number); window.__free
    ────────────────────────────────────────────────────────────── */
 const game = { stage: Q.get('screen') === 'select' || (!SHOT) ? 'select' : 'versus', player: 1, hover: Q.get('hover') || 'goku', p1: null, p2: null };
 const fighters = { goku: gokuC, garou: garouC };
-
-/** Puts P1's fighter on the left of the platform (swaps the two if needed), keeping scale, grounding and facing. */
-function arrangeSides(p1Id) {
-  const hipsX = c => { const v = new THREE.Vector3(); c.bones.Hips.getWorldPosition(v); return v; };
-  for (const id of ['goku', 'garou']) {
-    const c = fighters[id], h = hipsX(c);
-    const wantLeft = id === p1Id, isLeft = h.x < 0;
-    if (wantLeft === isLeft) continue;
-    const oldGround = platformHeightAt(h.x, h.z);
-    c.wrap.rotation.y += wantLeft ? Math.PI - 2 * TURN_TO_CAM : -Math.PI + 2 * TURN_TO_CAM;
-    c.wrap.updateMatrixWorld(true);
-    const h2 = hipsX(c);
-    c.wrap.position.x += (wantLeft ? -FIGHT_HALF_GAP : FIGHT_HALF_GAP) - h2.x;
-    c.wrap.position.z += -h2.z;
-    c.wrap.updateMatrixWorld(true);
-    const h3 = hipsX(c);
-    c.wrap.position.y += platformHeightAt(h3.x, h3.z) - oldGround;
-    c.wrap.updateMatrixWorld(true);
-    if (id === 'garou') {                              // Garou's procedural pose is expressed in his own facing frame
-      const f = facingOf(c.bones); garouIdle.F.copy(f); garouIdle.L.crossVectors(garouIdle.U, f).normalize();
-    }
-  }
-}
 
 /** Renders a head-and-shoulders thumbnail of each model on a neutral backdrop (used for roster tiles). */
 function makePortraits() {
@@ -608,7 +597,7 @@ function makePortraits() {
     const head = new THREE.Vector3(); c.bones.Head.getWorldPosition(head);
     head.y += id === 'garou' ? 0.12 : 0.1;
     const f = facingOf(c.bones);
-    const dir = f.clone().multiplyScalar(0.45).add(new THREE.Vector3(0, 0.1, 0.9)).normalize();
+    const dir = id === 'goku' ? f.applyAxisAngle(new THREE.Vector3(0, 1, 0), -guardTurn) : f.clone().multiplyScalar(0.45).add(new THREE.Vector3(0, 0.1, 0.9)).normalize();
     cam.position.copy(head).addScaledVector(dir, 2.35);
     cam.lookAt(head.x, head.y - (id === 'garou' ? 0.06 : 0.03), head.z);
     renderer.render(scene, cam);
@@ -620,10 +609,119 @@ function makePortraits() {
   renderer.setPixelRatio(prevPR); renderer.setSize(prevSize.x, prevSize.y, false);
   return out;
 }
-update(1.0, 0);
+gokuMixer.setTime(1);
+garouIdle.apply(garouSpec(1));
 const portraits = makePortraits();
 if (SHOT || Q.has('debug')) window.__portraits = portraits;
 const ui = createUI({ portraits });
+// Keep authored model offsets and idle poses under independent stance pivots.
+for (const [id, fighter] of Object.entries(fighters)) {
+  const sign = id === 'goku' ? 1 : -1;
+  const pivot = new THREE.Group();
+  pivot.position.x = -sign * FIGHT_HALF_GAP;
+  fighter.wrap.position.x -= pivot.position.x;
+  pivot.add(fighter.wrap);
+  scene.add(pivot);
+  fighter.pivot = pivot;
+  fighter.home = pivot.position.clone();
+  fighter.floor = platformHeightAt(pivot.position.x, 0);
+  fighter.yaw = sign * (Math.PI / 2 - TURN_TO_CAM);
+}
+const input = movementInput(document.querySelector('#stick'), () => game.stage === 'versus');
+const stick = new THREE.Vector2(), velocity = new THREE.Vector2();
+const forward = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+const previous = new THREE.Vector3(), separation = new THREE.Vector3();
+const trail = cosmicTrail(scene);
+let phase = 0, blend = 0;
+
+function resetPositions() {
+  input.reset();
+  velocity.set(0, 0);
+  phase = blend = 0;
+  trail(null);
+  for (const c of Object.values(fighters)) {
+    c.pivot.position.copy(c.home);
+    c.pivot.rotation.y = 0;
+  }
+  garouIdle.F.set(Math.sin(garouC.yaw), 0, Math.cos(garouC.yaw));
+  garouIdle.L.crossVectors(up, garouIdle.F);
+}
+
+function move(dt) {
+  const player = fighters[game.p1], opponent = fighters[game.p2];
+  const pos = player.pivot.position, target = opponent.pivot.position;
+  previous.copy(pos).setY(0);
+  forward.subVectors(target, pos).setY(0).normalize();
+  right.crossVectors(forward, up);
+  velocity.lerp(input.read(stick), 1 - Math.exp(-15 * dt));
+  const step = dt * (player === gokuC ? 2.1 : 2.8);
+  pos.setY(0).addScaledVector(forward, velocity.y * step).addScaledVector(right, velocity.x * step);
+  separation.subVectors(pos, target).setY(0);
+  if (separation.length() < 1.05) pos.copy(target).setY(0).addScaledVector(separation.normalize(), 1.05);
+  pos.clampLength(0, 2);
+  const distance = pos.distanceTo(previous);
+  const speed = step ? distance / step : 0;
+  phase += distance * 4.6;
+  blend += (speed - blend) * (1 - Math.exp(-18 * dt));
+  forward.subVectors(target, pos).setY(0).normalize();
+  right.crossVectors(forward, up);
+  const yaw = Math.atan2(forward.x, forward.z);
+  player.pivot.rotation.y = yaw - player.yaw;
+  opponent.pivot.rotation.y = yaw + Math.PI - opponent.yaw;
+  garouIdle.F.copy(forward).multiplyScalar(player === garouC ? 1 : -1);
+  garouIdle.L.crossVectors(up, garouIdle.F);
+  pos.y = platformHeightAt(pos.x, pos.z) - player.floor;
+  if (player === garouC) {
+    pos.y += blend * (.24 + .035 * Math.sin(timeU.value * 3));
+    trail(pos, speed, dt);
+  } else {
+    pos.y += blend * (.025 * Math.cos(2 * phase) - .025);
+  }
+}
+
+// Restore the baked pose before the mixer evaluates the next frame, including
+// tracks whose values are constant and therefore skipped by Three's mixer.
+const strideBones = ['LeftUpLeg','RightUpLeg','LeftLeg','RightLeg','LeftArm','RightArm','Spine'];
+const savedPose = strideBones.map(() => new THREE.Quaternion());
+let walking = false;
+function animate(t) {
+  if (walking) strideBones.forEach((k, i) => gokuC.bones[k].quaternion.copy(savedPose[i]));
+  gokuMixer.setTime(t);
+  const pose = garouSpec(t);
+  walking = blend > .001 && game.p1 === 'goku';
+  if (walking) {
+    strideBones.forEach((k, i) => savedPose[i].copy(gokuC.bones[k].quaternion));
+    const stride = Math.sin(phase) * blend;
+    const axis = right.clone().negate();
+    const swing = new THREE.Quaternion(), parent = new THREE.Quaternion();
+    function rotate(key, degrees, direction = axis) {
+      const bone = gokuC.bones[key];
+      bone.parent.getWorldQuaternion(parent);
+      swing.setFromAxisAngle(direction, degrees * D2R);
+      bone.quaternion.premultiply(parent.clone().invert().multiply(swing).multiply(parent));
+    }
+    rotate('Spine', 5 * stride, up);
+    for (const [side, sign] of [['Left', 1], ['Right', -1]]) {
+      const lift = Math.max(0, sign * Math.cos(phase)) * blend;
+      rotate(side + 'UpLeg', -sign * stride * velocity.y * 24 - 10 * lift);
+      rotate(side + 'UpLeg', -sign * stride * velocity.x * 20, forward);
+      rotate(side + 'Leg', 23 * lift);
+      rotate(side + 'Arm', sign * stride * 17);
+    }
+  } else if (blend > .001) {
+    pose.Spine[0] += 8 * blend;
+    for (const [side, sign] of [['Left', 1], ['Right', -1]]) {
+      const float = sign * Math.sin(t * 2.6);
+      pose[side + 'Arm'][0] += (26 + float * 5) * blend;
+      pose[side + 'Arm'][2] += sign * 17 * blend;
+      pose[side + 'ForeArm'][0] += 17 * blend;
+      pose[side + 'UpLeg'] = [(6 + sign * 7 + float * 3) * blend, 0, 0];
+      pose[side + 'Leg'] = [12 * blend, 0, 0];
+    }
+  }
+  garouIdle.apply(pose);
+}
+
 ui.setHover(game.hover, true);
 const otherOf = id => id === 'goku' ? 'garou' : 'goku';
 
@@ -634,29 +732,44 @@ ui.onConfirm = id => {
     ui.setPlayer(2, id); ui.setHover(game.hover);
   } else {
     game.p2 = id;
-    ui.wipe(() => {
-      arrangeSides(game.p1);
-      ui.showVersus(game.p1, game.p2); ui.mode('versus');
-      game.stage = 'versus'; camState.snap = 'versus';
-    });
+    ui.wipe(enterArena);
   }
 };
 ui.onBack = () => {
   if (game.player === 2) { const was = game.p1; game.p1 = null; game.player = 1; ui.setPlayer(1, null); ui.setHover(was); game.hover = was; }
 };
-ui.onVersusBack = () => {
-  ui.wipe(() => { ui.mode('select'); game.stage = 'select'; game.player = 2; game.p2 = null; game.hover = otherOf(game.p1); ui.setPlayer(2, game.p1); ui.setHover(game.hover, true); camState.snap = 'select'; });
-};
+function enterArena() {
+  resetPositions();
+  platform.geometry.setIndex(clearFloor);
+  ui.showVersus(game.p1, game.p2);
+  game.stage = camState.snap = 'versus';
+  ui.mode(game.stage);
+}
+ui.onVersusBack = () => ui.wipe(() => {
+  resetPositions();
+  platform.geometry.setIndex(platformIndex);
+  game.stage = camState.snap = 'select';
+  game.player = 2;
+  game.p2 = null;
+  game.hover = otherOf(game.p1);
+  ui.mode(game.stage);
+  ui.setPlayer(2, game.p1);
+  ui.setHover(game.hover, true);
+});
 ui.setPlayer(1, null);
-if (game.stage === 'versus') { arrangeSides('goku'); ui.showVersus('goku', 'garou'); ui.mode('versus'); }
+if (game.stage === 'versus') {
+  game.p1 = 'goku';
+  game.p2 = 'garou';
+  enterArena();
+}
 ui.show();
 
 const clock = new THREE.Clock();
 let revealT = 0, ready = false;
 function update(t, dt) {
   timeU.value = t;
-  gokuMixer.setTime(t);
-  garouIdle.apply(garouSpec(t));
+  if (game.stage === 'versus') move(dt);
+  animate(t);
   goku.updateMatrixWorld(true); garou.updateMatrixWorld(true);
   lavaLights.forEach(l => { const s = l.userData.seed; l.intensity = LAVA_I * (1 + 0.18 * Math.sin(t * 1.3 + s) + 0.10 * Math.sin(t * 3.1 + s * 2.3) + 0.05 * Math.sin(t * 7.7 + s * 5.1)); });
 }
