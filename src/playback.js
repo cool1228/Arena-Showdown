@@ -19,7 +19,6 @@ const cues = {
   dash: [[0,'Jump_Loop'],[.16,'Jump_Land']],
   counter: [[0, block], [.24, 'CMU_Punch_Stance']],
   gate: [[0, 'Jump_Loop'], [.29, 'CMU_Shuto'], [.61, 'Jump_Land']],
-  beam: [[0, 'Spell_Simple_Enter'], [.405, 'Spell_Simple_Shoot']],
   bomb: [[0, 'Spell_Simple_Enter'], [.5, 'Spell_Simple_Idle_Loop'], [1.28, 'Spell_Simple_Shoot']],
 };
 
@@ -93,7 +92,16 @@ export function bindClips(model, clips, idle) {
   }
   function update(p, speed, dt, direction) {
     if (p && !p.hp) play('Death01','ko');
-    else if (p?.down) play('Hit_Head','down');
+    else if (p?.down) {
+      // Use the imported fall in place, hold the grounded pose, then recover
+      // through the same take. The combat timer owns the entire sequence.
+      play('Death01','down',p.fallDuration);
+      const elapsed=p.fallDuration-p.down;
+      const fall=Math.min(1,elapsed/.43);
+      const recovery=smooth(Math.min(1,p.down/.28));
+      current.paused=true;
+      current.time=current.getClip().duration*.74*Math.min(fall,recovery);
+    }
     else if (p?.stun) play('Hit_Chest','hit');
     else if (p?.action) {
       const a = p.action;
@@ -119,8 +127,10 @@ export function bindClips(model, clips, idle) {
           heavy ? extension*(1-.65*recovery) : extension+(1-extension)*recovery;
         current.paused = true;
         current.time = phase*current.getClip().duration;
-      } else if (a.name === 'beam' && a.charge && !a.t) {
-        play('Spell_Simple_Idle_Loop','charge');
+      } else if (a.name === 'beam') {
+        // Keep the gathered hands together until the last 75 ms of startup.
+        if (a.t<.385) play('Ki_Gather','charge',.6,a);
+        else play('Ki_Release','beamRelease',.665,a);
       } else {
         const list = cues[a.name];
         const index = list.findLastIndex(([start]) => start <= a.t);

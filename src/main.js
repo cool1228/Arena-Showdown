@@ -12,6 +12,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { movementInput } from './movement.js';
 import { createFight, walk } from './combat.js';
+import { createAudio } from './audio.js';
 import { createHUD } from './hud.js';
 import { createTrails } from './trails.js';
 import { createVFX } from './vfx.js';
@@ -364,13 +365,15 @@ function versusShot() {
   const cut = shot * (a?.name==='bomb' || a?.name==='serious' ? 1 : .22);
   const hover = hero.id === 'garou' && !hero.action && !hero.stun ? Math.min(1,travel.length()*2) : 0;
   const side = (1.72 + .78*close) * narrow;
-  const back = 3.38 - close*.58 + .075*gap + .14*hover;
-  const angle = Math.atan2(side,back) + cut*1.19;
+  const back = 3.38 - close*.58 + .075*gap + .04*hover;
+  const profile=a?.name==='beam' && !reducedMotion.matches && narrow===1 ?
+    THREE.MathUtils.smoothstep(a.t+.85*a.charge,0,.32)*(1-THREE.MathUtils.smoothstep(a.t,.65,1.04)) : 0;
+  const angle = Math.atan2(side,back) + cut*1.19 + profile*.5;
   const distance = Math.hypot(side,back) - cut*1.04;
   _tgt.pos.copy(pos).addScaledVector(forward,-distance*Math.cos(angle)).addScaledVector(right,distance*Math.sin(angle));
   _tgt.pos.y = 1.92 - cut*.92 + impact*.1;
-  _tgt.look.copy(pos).addScaledVector(forward,Math.min(1.38,gap*.46)*(1-.58*cut));
-  _tgt.look.y = .82 + .34*Math.max(hero.air,cpu.air) + hover*.38 + cut*.58;
+  _tgt.look.copy(pos).addScaledVector(forward,Math.min(1.38+profile*.7,gap*.46)*(1-.58*cut));
+  _tgt.look.y = .82 + .34*Math.max(hero.air,cpu.air) + hover*.095 + cut*.58;
   _tgt.fov = 43 + (1-narrow)*25 - cut*3 + impact*5 + (a?.name==='dash' && !reducedMotion.matches ? 3 : 0);
   return _tgt;
 }
@@ -483,12 +486,14 @@ for (const [id, fighter] of Object.entries(fighters)) {
 }
 for (const [id,model] of Object.entries({goku,garou})) {
   model.addEventListener('animationstart', ({cue}) => {
-    if (fight && game.p1 === id && ['bomb0','serious1'].includes(cue)) {
-      vfx.cue('windup',fight.hero.pos,id);
+    if (fight && game.p1 === id && ['bomb0','serious1','charge'].includes(cue)) {
+      audio.cue('windup');
+      if (cue==='bomb0') vfx.cue('windup',fight.hero.pos,id);
     }
   });
 }
-const hud = createHUD(() => ui.onVersusBack(), enterArena, ()=>input.read(stick));
+const audio = createAudio();
+const hud = createHUD(() => ui.onVersusBack(), enterArena, ()=>input.read(stick),audio.toggle);
 let fight;
 const input = movementInput(document.querySelector('#stick'), () => game.stage === 'versus');
 const stick = new THREE.Vector2(), velocity = new THREE.Vector2();
@@ -498,6 +503,7 @@ const forward = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE
 function resetPositions() {
   input.reset();
   hitStop = impact = 0;
+  audio.reset();
   vfx.reset();
   velocity.set(0, 0);
   travel.set(0,0);
@@ -573,7 +579,7 @@ function move(dt) {
       m.emissiveIntensity=glow+(m.emissiveMap ? strength : 0);
     }
   }
-  vfx.charge(hero);
+  vfx.charge(hero,player.bones,dt);
   player.trails.update(hero,dt);
   opponent.trails.update(cpu,dt);
 }
@@ -595,6 +601,7 @@ ui.onBack = () => {
   if (game.player === 2) { const was = game.p1; game.p1 = null; game.player = 1; ui.setPlayer(1, null); ui.setHover(was); game.hover = was; }
 };
 function onCombatCue(cue, position, other, amount) {
+  audio.cue(cue,amount);
   vfx.cue(cue,position,other,amount);
   if (cue === 'hit') {
     hitStop = amount ? .067 : .044;

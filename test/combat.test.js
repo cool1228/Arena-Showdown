@@ -161,3 +161,33 @@ test('dash evades an active strike but cannot escape existing stun',()=>{
   f.dash({x:0,y:-1});
   assert.equal(f.hero.action,null);
 });
+
+test('both ranged finishers knock back, land once and recover before moving',()=>{
+  for (const [id,slot] of [['goku',0],['garou',3]]) {
+    const cues=[];
+    const f=createFight(id,id==='goku'?'garou':'goku',{x:-1,z:0},{x:1,z:0},name=>cues.push(name));
+    f.ai=false;
+    f.use(slot);
+    f.release();
+    let airborne=false, grounded=false;
+    for(let i=0;i<180;i++) {
+      f.tick(1/60);
+      if (f.cpu.air>0) airborne=true;
+      if (airborne && f.cpu.air===0 && f.cpu.down>0) grounded=true;
+      if (f.cpu.down>0) assert.ok(f.cpu.stun>=f.cpu.down);
+    }
+    assert.ok(grounded && f.cpu.pos.x>1);
+    assert.equal(cues.filter(name=>name==='land').length,1);
+    assert.equal(f.cpu.down,0);
+    assert.equal(f.cpu.stun,0);
+  }
+});
+
+test('a guarded beam does chip damage without a knockdown',()=>{
+  const f=setup();
+  f.cpu.guard=true;
+  f.use(0); f.release(); f.run(.53);
+  assert.equal(f.cpu.hp,14100-216);
+  assert.equal(f.cpu.air,0);
+  assert.equal(f.cpu.down,0);
+});

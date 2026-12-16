@@ -46,3 +46,15 @@ test('Goku battle locomotion stays centered and loops seamlessly on one clock',(
     }
   }
 });
+
+test('Garou keeps a low hover above the resting hip track',()=>{
+  const clips=JSON.parse(readFileSync('assets/garou-clips.json'));
+  function heights(name) {
+    return clips.find(c=>c.name===name).tracks.find(t=>t.name.endsWith('.position')).values.filter((v,i)=>i%3===1);
+  }
+  const rest=heights('ClassicRest_Loop'), hover=heights('ClassicFloat_Loop');
+  const mean=v=>v.reduce((a,b)=>a+b,0)/v.length;
+  const lift=mean(hover)-mean(rest);
+  assert.ok(lift>10 && lift<25);
+  assert.equal(hover[0],hover.at(-1));
+});

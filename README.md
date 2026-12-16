@@ -13,6 +13,7 @@ Choose a fighter for P1 and an opponent for the CPU. Browse with A/D or Left/Rig
 | Guard | F | Hold to reduce damage |
 | Four skill buttons | 1–4 | Activate a skill. Cooldowns appear on the buttons |
 | Awakening bar | G | At 100%, gain 38% more damage for 10 seconds |
+| SFX ON / OFF | Click or tap | Toggle combat audio |
 | Top arrow | Esc | Return to character select |
 
 The CPU approaches, throws melee combinations and periodically guards. The incoming attack cue gives you time to guard or counter. Both damage dealt and damage taken charge Awakening. After a knockout, choose Rematch or Character select.
@@ -50,7 +51,7 @@ Impacts pause simulation for 44 ms on light hits and 67 ms on heavy hits. Effect
 | CPU combo | Punch_Jab → Punch_Cross → CMU_Lunge_Punch |
 | Dash | Jump_Loop → Jump_Land |
 | Smash | CMU_Oiduki |
-| Kamehameha | Spell_Simple_Idle_Loop while charging, Spell_Simple_Enter → Spell_Simple_Shoot on release |
+| Kamehameha | Ki_Gather → Ki_Release |
 | Meteor Combination | Two jab/cross pairs → CMU_Lunge_Punch |
 | Instant Transmission | CMU_Lunge_Punch |
 | Spirit Bomb | Spell_Simple_Enter → Spell_Simple_Idle_Loop → Spell_Simple_Shoot |
@@ -58,7 +59,9 @@ Impacts pause simulation for 44 ms on light hits and 67 ms on heavy hits. Effect
 | Nuclear Fission Strike | CMU_Oiduki |
 | Hyperspace Gate | Jump_Loop → CMU_Shuto → Jump_Land |
 | Serious Punch | CMU_Oiduki |
-| Hit, knockdown, knockout | Hit_Chest, Hit_Head, Death01 respectively |
+| Hit, knockdown, knockout | Hit_Chest, grounded Death01 with recovery, full Death01 respectively |
+
+Ki_Gather and Ki_Release combine Goku’s imported CMU_Shuto stance with arm poses sampled from CMU_Shuto, CMU_Left_Blocks and Punch_Enter. The animation mixer blends the poses before contact. Both Death01 clips have centered root motion and floor corrections so the physics system controls displacement. Knockdowns play the fall, hold briefly on the floor, then reverse the take for recovery. Garou’s ClassicFloat_Loop retains the original limb tracks with a lower hip track.
 
 The Classic clips adapt the stride from commit 62ce199 to a centered fighting stance. Goku’s four directional loops share a clock driven by actual travel. Diagonal movement blends adjacent steps without restarting either clip. Combat reuses martial arts and spell casting clips. The two finishers use a brief camera orbit during their windup. The orbit and camera kick respect reduced motion preferences.
 
@@ -71,11 +74,18 @@ The browser loads the local WebGL/WASM runtime in assets/effekseer. The runtime 
 | ToonHit.efkefc | Hits, blocks, counters and flattened ground bursts |
 | ToonWater.efkefc | Spirit Bomb and Nuclear Fission Strike |
 | Light.efkefc | Windups, warps and Awakening |
-| Laser02.efk | Kamehameha and Serious Punch |
+| Simple_Ribbon_Sword.efk and SwordLine01.png | Spinning arcs on dash, Spirit Bomb and Nuclear Fission Strike |
+| LaserMain02.png | Layered MeshLine beams for Kamehameha and Serious Punch |
 
 Runtime, materials, model files, textures and effects come from [EffekseerForWebGL](https://github.com/effekseer/EffekseerForWebGL/tree/accb827e32e60d3986fe9924237ebe81d98b55f0), docs and tests/Resources, MIT license in assets/effekseer/LICENSE.
 
 MeshLine 3.3.1 samples wrist positions to render tapered trails. Three.js SkeletonUtils clones share the original model geometry for dash afterimages. A shared point light illuminates impacts and the fighter materials use emissive shading on charge, dash and Awakening.
+
+### Sound
+
+The Web Audio mixer unlocks on the first input and plays local MP3 samples. The SFX button toggles the bus. Light hits rotate among three punch recordings. Heavy hits layer a punch with a low thump, and contact with the floor triggers a separate landing sound.
+
+- Kenney [Impact Sounds](https://kenney.nl/assets/impact-sounds) and [Digital Audio](https://kenney.nl/assets/digital-audio), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Retrieved from [this archive mirror](https://github.com/mge372585-png/kenney-audio-packs/tree/72299517d40a4b0f04e2bb9cfc425ad4f9203813). The files in `assets/audio` retain the original sample names and were trimmed and converted to mono MP3.
 
 ### Sources and rights
 

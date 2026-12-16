@@ -1,8 +1,9 @@
-import { PointLight } from 'three';
+import { createBeam } from './beam.js';
+import { PointLight, Vector3 } from 'three';
 // Official EffekseerForWebGL assets. Keep the renderer and the WASM context
 // on one canvas so effects share the arena depth buffer and bloom pass.
 const base = './assets/effekseer/';
-const files = { impact: 'ToonHit.efkefc', surge: 'ToonWater.efkefc', aura: 'Light.efkefc', beam: 'Laser02.efk' };
+const files = { impact: 'ToonHit.efkefc', surge: 'ToonWater.efkefc', aura: 'Light.efkefc', spin: 'Simple_Ribbon_Sword.efk' };
 
 export function createVFX(renderer, camera, scene) {
   // Keep one light in the shader layout even between hits.
@@ -28,7 +29,7 @@ export function createVFX(renderer, camera, scene) {
     context.init(renderer.getContext());
     renderer.resetState();
     await Promise.all(Object.entries(files).map(([name,file]) => new Promise((resolve,reject) => {
-      const effect = context.loadEffect(base + file, name === 'beam' ? .085 : 1, () => {
+      const effect = context.loadEffect(base + file, 1, () => {
         effects[name] = effect;
         resolve();
       }, (reason,path) => reject(new Error(reason + ' ' + path)));
@@ -43,24 +44,41 @@ export function createVFX(renderer, camera, scene) {
     handle.setSpeed(speed);
     return handle;
   }
-  let glow;
-  function charge(p) {
+  const beam=createBeam(scene);
+  const hand=new Vector3();
+  const otherHand=new Vector3();
+  let glow,spin;
+  function swirl(pos,height,cosmic) {
+    spin?.stop();
+    spin=spawn('spin',pos,height,.23,2.1);
+    spin?.setAllColor(...(cosmic?[210,95,255,220]:[70,215,255,220]));
+  }
+  function charge(p,bones,dt) {
     const a=p.action;
-    if (a?.name!=='beam' || a.t>.46) {
+    const cosmic=p.id==='garou';
+    (cosmic ? bones.RightHand : bones.LeftHand).getWorldPosition(hand);
+    if (!cosmic) hand.lerp(bones.RightHand.getWorldPosition(otherHand),.5);
+    beam.update(p,hand,dt);
+    if (spin?.exists && a?.name==='dash') spin.setLocation(p.pos.x,.88,p.pos.z);
+    if (!a || (a.name!=='beam' && a.name!=='serious') || a.t>=(cosmic?.96:.46)) {
       glow?.stop();
       glow=null;
       return;
     }
-    if (!glow) glow=spawn('aura',p.pos,.06,.16,1.35);
-    const size=.13+a.charge*.12;
+    if (!glow?.exists) glow=spawn('aura',hand,hand.y,.06,1.8);
+    glow?.setLocation(hand.x,hand.y,hand.z);
+    const power=cosmic?a.t/.96:a.charge;
+    const size=.055+power*.04;
     glow?.setScale(size,size,size);
-    glow?.setAllColor(65,186,255,215);
-    if (flash.intensity<2) illuminate(p.pos,0x41bcff,2+3*a.charge);
+    glow?.setAllColor(...(cosmic?[216,66,255,215]:[65,186,255,215]));
+    illuminate(hand,cosmic?0xb334ff:0x41bcff,1.1+2*power);
+    flash.position.y=hand.y;
   }
   function cue(name,pos,other,amount) {
     switch(name) {
       case 'dash':
         illuminate(pos,other==='goku'?0x56cfff:0xbe68ff,5);
+        swirl(pos,.88,other==='garou');
         dust(pos,.145);
         break;
       case 'land':
@@ -77,21 +95,12 @@ export function createVFX(renderer, camera, scene) {
         spawn('impact',pos,1.14,amount ? .18 : .108,2);
         break;
       case 'beam':
-      case 'serious': {
-        const dx=other.x-pos.x, dz=other.z-pos.z;
-        const length=Math.hypot(dx,dz) || 1;
-        const origin={x:pos.x+.52*dx/length,z:pos.z+.52*dz/length};
-        const beam=spawn('beam',origin,1.18,.96+(amount||0)*.24,.72);
-        if (!beam) break;
-        beam.setRotation(0,Math.atan2(dx,dz),0);
-        beam.setTargetLocation(other.x,1.17,other.z);
-        beam.setAllColor(...(name==='serious'?[240,100,255,220]:[70,205,255,220]));
-        // Skip the built-in charge. Combat already handled that windup.
-        beam.setFrame(33);
+      case 'serious':
+        beam.fire(name,pos,other,amount);
         break;
-      }
       case 'bomb':
       case 'fission':
+        swirl(pos,.64,name==='fission');
         spawn('surge',pos,.1,name==='bomb' ? .36 : .24,1.65)?.setAllColor(...(name==='bomb' ? [95,200,255,245] : [255,115,220,230]));
         break;
       case 'gate':
@@ -109,7 +118,7 @@ export function createVFX(renderer, camera, scene) {
   }
   return {
     ready, cue, charge, effects,
-    reset(){ glow=null; flash.intensity=0; context?.stopAll(); },
+    reset(){ beam.reset(); spin=glow=null; flash.intensity=0; context?.stopAll(); },
     update(dt){ flash.intensity*=Math.exp(-19*dt); context?.update(dt*60); },
     draw(){
       if (!context) return;

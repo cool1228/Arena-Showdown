@@ -138,7 +138,7 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
     if (name==='bomb') hero.action.center = {x:target.x,z:target.z};
   }
   function hit(p,q,amount,force,stun,options={}) {
-    if (fight.over || (q.action?.name==='blink' && q.action.t < .32)) return;
+    if (q.down || fight.over || (q.action?.name==='blink' && q.action.t < .32)) return;
     if (q.action?.name==='dash' && q.action.t<.13) return;
     if (options.melee && q.action?.name==='counter') {
       start(q,'chops');
@@ -157,10 +157,13 @@ export function createFight(id, other, pos, target, effect = ()=>{}) {
     if (!blocked) {
       q.action = null;
       q.guard = false;
-      q.stun = stun;
-      q.down = options.slam ? stun : 0;
-      if (options.launch) q.lift=4.4;
-      if (options.slam) q.lift=-6;
+      const falls = options.launch || options.slam || force>=1.25;
+      q.stun = falls ? Math.max(.9,stun) : stun;
+      q.down = falls ? q.stun : 0;
+      if (falls) {
+        q.fallDuration=q.down;
+        q.lift=options.launch ? 4.4 : options.slam ? 1.75 : 3.15;
+      }
     }
     effect(blocked?'guard':'hit',q.pos,damage,!blocked && (options.launch || options.slam || damage>=1000));
     if (!q.hp) {

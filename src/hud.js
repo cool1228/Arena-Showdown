@@ -4,13 +4,14 @@ const icons = [
   'M3 17L13 3L11 10H21L10 22L13 14H3ZM2 7H6M18 18H22',
   'M12 1L15 8L22 5L18 12L23 16L15 16L12 23L9 16L1 18L6 12L2 5L9 8Z'
 ];
-export function createHUD(back,rematch,readDirection) {
+export function createHUD(back,rematch,readDirection,toggleAudio) {
   const root=document.querySelector('.vs');
   const style=document.createElement('style');
   style.textContent=`
   .vs{--gold:#ffd56c;--cyan:#7deaff;--slot:clamp(48px,16dvh,86px);--edge:#70c8e279}
   .vs button{touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;pointer-events:auto;color:white;font:700 12px/1.05 'Rajdhani',sans-serif;text-transform:uppercase}
   .vs .vsback{top:1dvh;bottom:auto;min-height:38px;width:42px;letter-spacing:0;font-size:20px;padding:0}
+  .vs .sound{position:absolute;top:max(48px,12dvh);left:4%;padding:8px 11px;border:1px solid var(--edge);border-radius:6px;color:var(--cyan);background:#07111ed9;font-size:10px}
   .vs .plate i{transform-origin:left;transition:transform .18s}
   .vs .plate.r i{transform-origin:right}
   .rack{position:absolute;bottom:2dvh;left:50%;transform:translateX(-50%);width:min(52%,490px);display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
@@ -42,8 +43,15 @@ export function createHUD(back,rematch,readDirection) {
     <div class="rack"><button class="awake"></button>${icons.map((d,i)=>`
       <button class="skill"><small>${i+1}</small><svg viewBox="0 0 24 24"><path d="${d}"/></svg><span></span><output></output></button>`).join('')}</div>
     <div class="actions"><button>Dash<br>K</button><button>Smash<br>L</button><button>Guard<br>F</button><button>Strike<br>J</button></div>
+    <button class="sound" aria-label="Mute combat sound" aria-pressed="false">SFX ON</button>
     <div class="callout"></div>
     <div class="result" hidden><strong></strong><button>Rematch</button><button>Character select</button></div>`);
+  const sound=root.querySelector('.sound');
+  sound.onclick=()=>{
+    const muted=toggleAudio();
+    sound.textContent=muted?'SFX OFF':'SFX ON';
+    sound.setAttribute('aria-pressed',String(muted));
+  };
   const slots=[...root.querySelectorAll('.skill')];
   const awake=root.querySelector('.awake');
   const result=root.querySelector('.result');
