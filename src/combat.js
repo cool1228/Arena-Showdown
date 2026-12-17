@@ -1,322 +1,926 @@
+import {createMine} from './mine.js';
+import {outExpo, spring} from './energy.js';
+import * as THREE from 'three';
 import { ROSTER } from './roster.js';
 
-export const RADIUS = 3.65;
-const clamp = (n, max) => Math.max(0, Math.min(n, max));
-const SPACING = 1.04;
-const distance = (a,b) => Math.hypot(a.x-b.x, a.z-b.z);
-function constrain(p) {
-  const k = Math.max(1, Math.hypot(p.x,p.z) / RADIUS);
-  p.x /= k;
-  p.z /= k;
-}
-function shift(p, dir, amount) {
-  p.x += dir.x * amount;
-  p.z += dir.z * amount;
-  constrain(p);
-}
-function direction(a,b) {
-  const d = distance(a,b);
-  return d ? {x:(b.x-a.x)/d,z:(b.z-a.z)/d} : {x:1,z:0};
-}
-// Walk in the lock-on frame. Report resolved motion before combat adds
-// knockback or teleports, so neither advances the walk animation.
-export function walk(pos, target, input, step, result) {
-  const startX = pos.x, startZ = pos.z;
-  const forward = direction(pos,target);
-  const gap = distance(pos,target);
-  const advance = Math.min(input.y*step, Math.max(0,gap-SPACING));
-  const lateral = input.x*step;
-  // Follow an arc instead of accumulating outward drift on every strafe.
-  const radius = Math.max(SPACING, gap-advance);
-  const angle = lateral/radius;
-  const along = advance + radius*(1-Math.cos(angle));
-  const across = radius*Math.sin(angle);
-  pos.x += forward.x*along - forward.z*across;
-  pos.z += forward.z*along + forward.x*across;
-  constrain(pos);
-  const separation = distance(pos,target);
-  if (separation < SPACING-1e-8) {
-    const away = direction(target,pos);
-    pos.x = target.x + away.x*SPACING;
-    pos.z = target.z + away.z*SPACING;
-    if (Math.hypot(pos.x,pos.z) > RADIUS) {
-      // Wedged between the rim and the opponent. Never push the CPU
-      // or oscillate between the two collision boundaries.
-      pos.x = startX;
-      pos.z = startZ;
-    }
+/* ═══════════════════════════════════════════════════════════════════════════
+   COMBAT – fighter state machine, 8 signature skills, AI opponent, awakening.
+   Every action is a generator: `yield seconds` waits, `yield () => bool` waits for a condition.
+   Poses come from the retargeted Universal-Animation-Library clips (rig.rt) with procedural pose overlays on top.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const DEG = Math.PI / 180;
+const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
+const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
+const sleep = s => s;
+
+/* ---------- tiny synthesized audio (no assets) ---------- */
+const audio = (() => {
+  let ctx = null, master = null, nbuf = null;
+  const ensure = () => {
+    if (ctx) return ctx;
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination);
+      nbuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } catch (e) { ctx = null; }
+    return ctx;
+  };
+  addEventListener('pointerdown', ensure, { once: true }); addEventListener('keydown', ensure, { once: true });
+  function noise(dur, f0, f1, gain, q = 1, type = 'bandpass') {
+    if (!ensure() || ctx.state === 'suspended' && ctx.resume()) { }
+    if (!ctx) return; const s = ctx.createBufferSource(); s.buffer = nbuf; s.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, ctx.currentTime); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), ctx.currentTime + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(gain, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    s.connect(f); f.connect(g); g.connect(master); s.start(); s.stop(ctx.currentTime + dur + 0.05);
   }
-  const dx = pos.x-startX, dz = pos.z-startZ;
-  result.x = step ? (dz*forward.x-dx*forward.z)/step : 0;
-  result.y = step ? (gap-distance(pos,target))/step : 0;
-}
+  function tone(dur, f0, f1, gain, type = 'sine') {
+    if (!ensure()) return; const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, ctx.currentTime); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), ctx.currentTime + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(gain, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur); o.connect(g); g.connect(master); o.start(); o.stop(ctx.currentTime + dur + 0.05);
+  }
+  return {
+    hit(h) { tone(0.16, h ? 95 : 140, 40, h ? 0.9 : 0.55); noise(0.12, 2400, 500, h ? 0.7 : 0.4, 0.8); },
+    whoosh(s = 1) { noise(0.28 / s, 500, 3200, 0.22, 0.9); },
+    boom() { tone(0.9, 80, 26, 1.0); noise(0.9, 900, 60, 0.9, 0.5, 'lowpass'); },
+    charge(d = 1) { tone(d, 120, 900, 0.18, 'sawtooth'); noise(d, 300, 4000, 0.12, 2); },
+    beam(d = 1) { tone(d, 70, 64, 0.5, 'sawtooth'); noise(d, 1800, 900, 0.35, 0.6); },
+    warp() { tone(0.35, 1800, 240, 0.3, 'triangle'); noise(0.3, 6000, 600, 0.25, 1.4); },
+    ding() { tone(0.35, 1400, 1300, 0.25, 'triangle'); },
+  };
+})();
 
-function fighter(id, pos) {
-  const data = ROSTER.find(r => r.id === id);
-  return { id, data, pos, hp:data.health, cd:[0,0,0,0], meter:0, boost:0,
-    air:0, lift:0, stun:0, down:0, guard:false, action:null, push:{x:0,z:0}, steps:0, speed:0 };
-}
-
-// Timings are in simulation seconds. Each impact fires once even on a slow frame.
-const moves = {
-  beam:    [1.05, .46],
-  rush:    [1.24, .28,.42,.56,.70,.99],
-  blink:   [.62, .31],
-  bomb:    [2.15, 1.58],
-  counter: [1.32],
-  chops:   [.94, .10,.24,.38,.52,.68],
-  fission: [.88, .42],
-  gate:    [.91, .50],
-  serious: [1.64, .96],
-  jab:     [.38, .145],
-  smash:   [.64, .31],
-  dash:    [.24],
-  combo:   [1.12, .38,.58,.80],
+/* ---------- fighter definitions ---------- */
+const DEFS = {
+  goku: {
+    speedMax: 2.9, color: new THREE.Color(0xffc24a), aura: new THREE.Color(0xffd23a), awakeName: 'SUPER SAIYAN',
+    combo: [
+      { clip: 'Punch_Jab', speed: 1.7, hit: 0.20, dur: 0.52, dmg: 240, kind: 'light', lunge: 0.55 },
+      { clip: 'Punch_Cross', speed: 1.7, hit: 0.30, dur: 0.6, dmg: 300, kind: 'light', lunge: 0.6 },
+      { clip: 'Melee_Hook', speed: 1.25, hit: 0.27, dur: 0.46, dmg: 520, kind: 'heavy', lunge: 0.7, kb: 3.0 },
+    ],
+  },
+  garou: {
+    speedMax: 4.1, color: new THREE.Color(0x7a5cff), aura: new THREE.Color(0x8a6cff), awakeName: 'COSMIC AWAKENING',
+    combo: [
+      { clip: 'Punch_Jab', speed: 1.8, hit: 0.20, dur: 0.5, dmg: 250, kind: 'light', lunge: 0.6 },
+      { clip: 'Melee_Hook', speed: 1.5, hit: 0.27, dur: 0.4, dmg: 300, kind: 'light', lunge: 0.6 },
+      { clip: 'Sword_Regular_B', speed: 1.1, hit: 0.37, dur: 0.55, dmg: 520, kind: 'heavy', lunge: 0.8, kb: 3.2 },
+    ],
+  },
 };
-const kits = {goku:['beam','rush','blink','bomb'], garou:['counter','fission','gate','serious']};
-export function contactTime(action, index=1) {
-  return moves[action.name][index];
-}
-function start(p,name) {
-  p.action = { name, t:0, charge:0, next:1, duration:moves[name][0] };
-  p.guard = false;
-}
-export function createFight(id, other, pos, target, effect = ()=>{}) {
-  const hero = fighter(id,pos), cpu = fighter(other,target);
-  let chain = 0, chainWindow = 0, queuedStrike = false;
-  function beginStrike() {
-    start(hero,'jab');
-    hero.action.chain = chainWindow > 0 ? (chain+1)%3 : 0;
-    chain = hero.action.chain;
-    chainWindow = .79;
-    queuedStrike = false;
+
+/* ---------- procedural pose overlays (degrees: [pitch about LEFT, yaw about UP, roll about FORWARD]) ---------- */
+const SP = {
+  kameCharge(k) {
+    return {
+      Spine: [4, -14 * k, 0], Spine1: [2, -10 * k, 0], Head: [-4, 10 * k, 0],
+      LeftArm: [26 * k, -38 * k, -70], RightArm: [26 * k, -8 * k, 70], LeftForeArm: [-52 * k, 0, 0], RightForeArm: [-52 * k, 0, 0],
+      LeftUpLeg: [-26 * k, 6, 10 * k], RightUpLeg: [-26 * k, -6, -10 * k], LeftLeg: [52 * k, 0, 0], RightLeg: [52 * k, 0, 0], LeftFoot: [-24 * k, 0, 0], RightFoot: [-24 * k, 0, 0],
+    };
+  },
+  kameFire(k) {
+    return {
+      Spine: [10 * k, 6 * k, 0], Spine1: [6 * k, 4 * k, 0], Head: [-6, 0, 0],
+      LeftArm: [-88, -13, -72], RightArm: [-88, 13, 72], LeftForeArm: [-2, 0, 0], RightForeArm: [-2, 0, 0], LeftHand: [-8, 0, 0], RightHand: [-8, 0, 0],
+      LeftUpLeg: [-28, 6, 10], RightUpLeg: [-28, -6, -10], LeftLeg: [56, 0, 0], RightLeg: [56, 0, 0], LeftFoot: [-26, 0, 0], RightFoot: [-26, 0, 0],
+    };
+  },
+  twoFingers() {
+    return { RightArm: [-64, -4, 74], RightForeArm: [-125, 0, 0], RightHand: [10, 0, 0], LeftArm: [8, 0, -72], LeftForeArm: [-30, 0, 0], Head: [4, 0, 0], Spine: [3, 0, 0] };
+  },
+  armsUp(k) {
+    return { LeftArm: [-172 * k, 8, -74], RightArm: [-172 * k, -8, 74], LeftForeArm: [-4, 0, 0], RightForeArm: [-4, 0, 0], Spine: [-8 * k, 0, 0], Spine1: [-6 * k, 0, 0], Head: [-14 * k, 0, 0],
+      LeftUpLeg: [-8 * k, 0, 6 * k], RightUpLeg: [-8 * k, 0, -6 * k] };
+  },
+  garouBoth(k) {            // both hands thrust forward, Garou's A-pose rest
+    return { LeftArm: [-82 * k, -10 * k, 0], RightArm: [-82 * k, 10 * k, 0], LeftForeArm: [-6, 0, 0], RightForeArm: [-6, 0, 0], Spine: [6 * k, 0, 0], Head: [-4, 0, 0] };
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════════ */
+export function createCombat(ctx) {
+  const { scene, rigs, fx, hud, keys, walkable, platformHeightAt, camFwd, faceTo, wrapAngle, project, camFx, readInput, onMatchEnd } = ctx;
+  const F = {};                                                  // fighters by id
+  const state = { active: false, p1: null, p2: null, over: false, ts: 1, hs: 0, slow: 0, t: 0, qaDone: false };
+  const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
+  const fwdV = (f, o = V2()) => o.set(Math.sin(f.r.yaw), Math.cos(f.r.yaw));
+  const oppOf = f => F[f === F[state.p1] ? state.p2 : state.p1];
+  const dist = (a, b) => a.r.anchor.distanceTo(b.r.anchor);
+  const bonePos = (f, k, o) => f.r.c.bones[k].getWorldPosition(o);
+  const chest = (f, o) => { bonePos(f, 'Spine2', o); return o; };
+  const groundAt = (f) => platformHeightAt(f.r.anchor.x, f.r.anchor.y);
+  const col = (c, m = 1) => new THREE.Color(c).multiplyScalar(m);
+
+  /* ---------- fighter object ---------- */
+  function makeF(id, side) {
+    const r = rigs[id], def = DEFS[id], info = ROSTER.find(x => x.id === id);
+    const f = {
+      id, side, r, def, info, skills: info.skills, hp: info.health, max: info.health, aw: 0, awT: 0, cd: [0, 0, 0, 0], cdT: info.skills.map(s => s.cd),
+      act: null, kv: V2(), vy: 0, air: 0, inv: 0, lock: false, lying: false, counter: false, armor: false, airManual: false,
+      comboIdx: 0, comboT: 0, wantBasic: 0, held: [false, false, false, false], heldT: [0, 0, 0, 0],
+      anim: null, prev: null, spec: null, specW: 0, specGoal: 0, specRate: 10, dt: 0.016, dash: null, ai: { t: 0.6, hold: 0 }, human: false, dead: false, visible: true,
+      lastHitT: -9, cl: null,
+    };
+    return f;
   }
-  const fight = {hero,cpu,dashCD:0,over:false,warp:false,holding:false,blocking:false,attack:false,
-    dash(input) {
-      if (fight.over || hero.stun || fight.dashCD || fight.blocking) return;
-      const a = hero.action;
-      // Only cancel recovery, never skip anticipation or repeat an impact.
-      if (a && (!['jab','smash'].includes(a.name) || a.next===1)) return;
-      start(hero,'dash');
-      const length = Math.hypot(input.x,input.y);
-      hero.action.dir = length > .12 ? {x:input.x/length,y:input.y/length} : {x:0,y:1};
-      fight.dashCD = 1.15;
-      queuedStrike = false;
-      effect('dash',pos,id);
-    },
-    smash() {
-      if (fight.over || hero.stun || fight.blocking) return;
-      const a = hero.action;
-      if (a && (a.name!=='jab' || a.next===1)) return;
-      start(hero,'smash');
-      chainWindow = 0;
-      queuedStrike = false;
-    },
-    strike(on) {
-      fight.attack=on;
-      if (!on || fight.over || hero.stun || fight.blocking) return;
-      if (!hero.action) beginStrike();
-      else if (hero.action.name === 'jab' && hero.action.duration - hero.action.t < .14) queuedStrike = true;
-    },
-    use, tick, ai:true, release(){ queuedStrike = false; fight.holding = fight.blocking = fight.attack = false; }};
-  let delay = 2.1, turn = 0;
-  function use(slot) {
-    if (fight.over) return;
-    if (slot === 4) {
-      if (hero.meter >= 100) { hero.meter=0; hero.boost=10; effect('awake',pos); }
-      return;
-    }
-    const name = kits[id][slot];
-    if (!name || hero.cd[slot]>0 || hero.action || (hero.stun && name!=='blink')) return;
-    hero.stun = hero.down = hero.air = hero.lift = 0;
-    hero.push = {x:0,z:0};
-    hero.cd[slot] = hero.data.cooldowns[slot];
-    chainWindow = 0;
-    queuedStrike = false;
-    start(hero,name);
-    if (name==='beam') fight.holding = true;
-    if (name==='bomb') hero.action.center = {x:target.x,z:target.z};
+  for (const id of Object.keys(rigs)) F[id] = makeF(id, '');
+
+  /* ---------- animation layer ---------- */
+  function play(f, name, o = {}) {
+    const cl = f.r.rt.clip(name); if (!cl) return;
+    if (f.anim) { f.prev = f.anim; f.prev.fo = 1 / (o.fade ?? 0.1); f.prev.w = Math.min(f.prev.w, 1); f.prev.out = true; }
+    f.anim = { name, t: o.from || 0, speed: o.speed ?? 1, w: 0, fi: 1 / Math.max(0.01, o.fade ?? 0.1), hold: !!o.hold, loop: !!o.loop, skip: o.skip || null, dur: cl.dur, ending: false, out: false };
+    return f.anim;
   }
-  function hit(p,q,amount,force,stun,options={}) {
-    if (q.down || fight.over || (q.action?.name==='blink' && q.action.t < .32)) return;
-    if (q.action?.name==='dash' && q.action.t<.13) return;
-    if (options.melee && q.action?.name==='counter') {
-      start(q,'chops');
-      p.action=null;
-      p.stun=.82;
-      effect('counter',q.pos);
-      return;
+  function stopAnim(f, fade = 0.15) { if (f.anim) { f.anim.ending = true; f.anim.fo = 1 / fade; } }
+  function setSpec(f, fn, goal = 1, rate = 10) { f.spec = fn; f.specGoal = goal; f.specRate = rate; }
+  function clearSpec(f, rate = 9) { f.specGoal = 0; f.specRate = rate; }
+  function updateAnim(f, dt) {
+    const a = f.anim;
+    if (a) {
+      a.t += dt * a.speed;
+      if (!a.ending) a.w = Math.min(1, a.w + dt * a.fi);
+      else a.w -= dt * a.fo;
+      if (!a.loop && a.t >= a.dur) { if (a.hold) a.t = a.dur; else if (!a.ending) { a.ending = true; a.fo = 8; } }
+      if (a.w <= 0 && a.ending) f.anim = null;
     }
-    const blocked = q.guard && !options.breaks;
-    const damage = Math.round(amount * (p.boost ? 1.38 : 1) * (blocked ? .12 : 1));
-    q.hp = Math.max(0,q.hp-damage);
-    if (!p.boost) p.meter = clamp(p.meter + damage/85,100);
-    if (!q.boost) q.meter = clamp(q.meter + damage/165,100);
-    const dir = direction(p.pos,q.pos);
-    q.push = {x:dir.x*force*(blocked?.12:1),z:dir.z*force*(blocked?.12:1)};
-    if (!blocked) {
-      q.action = null;
-      q.guard = false;
-      const falls = options.launch || options.slam || force>=1.25;
-      q.stun = falls ? Math.max(.9,stun) : stun;
-      q.down = falls ? q.stun : 0;
-      if (falls) {
-        q.fallDuration=q.down;
-        q.lift=options.launch ? 4.4 : options.slam ? 1.75 : 3.15;
+    const p = f.prev; if (p) { p.t += dt * p.speed; p.w -= dt * (p.fo || 8); if (p.w <= 0) f.prev = null; }
+    if (f.spec) { f.specW += (f.specGoal - f.specW) * (1 - Math.exp(-dt * f.specRate)); if (f.specGoal === 0 && f.specW < 0.01) { f.spec = null; f.specW = 0; } }
+  }
+
+  /* ---------- movement helpers ---------- */
+  const MIN_D = 1.0;
+  function moveBy(f, dx, dz) {
+    const r = f.r, o = oppOf(f);
+    const tryM = (x, z) => { const nx = r.anchor.x + x, nz = r.anchor.y + z; if (walkable(nx, nz)) { r.anchor.set(nx, nz); return true; } return false; };
+    if (!tryM(dx, dz) && !tryM(dx, 0)) tryM(0, dz);
+    if (o && !o.dead && Math.abs(f.air - o.air) < 1.5 && !f.noPush) {
+      const ex = r.anchor.x - o.r.anchor.x, ez = r.anchor.y - o.r.anchor.y, d = Math.hypot(ex, ez);
+      if (d < MIN_D && d > 1e-4) r.anchor.set(o.r.anchor.x + ex / d * MIN_D, o.r.anchor.y + ez / d * MIN_D);
+    }
+  }
+  function teleport(f, x, z) {
+    for (const [ox, oz] of [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) if (walkable(x + ox, z + oz)) { f.r.anchor.set(x + ox, z + oz); return true; }
+    return false;
+  }
+  function setVis(f, v) { f.visible = v; f.r.c.wrap.visible = v; }
+  function snapFace(f) { const o = oppOf(f); const y = faceTo(f.r, o.r.anchor.x, o.r.anchor.y); f.r.yaw = f.r.targetYaw = y; }
+
+  /* ---------- scheduler ---------- */
+  function startAct(f, gen, kind = 'skill', opts = {}) {
+    cancelAct(f, true);
+    f.cl = []; f.act = { gen: gen(f), kind, wait: 0, cond: null, cw: 0, interruptible: opts.interruptible !== false, ...opts };
+    f.act.gen2 = gen;
+  }
+  function cleanup(f) { if (f.cl) { for (let i = f.cl.length - 1; i >= 0; i--) { try { f.cl[i](); } catch (e) { console.warn(e); } } f.cl = null; } }
+  function cancelAct(f, silent) {
+    if (!f.act) return;
+    if (window.__trace) console.log('cancel', f.id, f.act.kind, new Error().stack.split('\n').slice(2,5).join('|'));
+    try { f.act.gen.return(); } catch (e) { }
+    cleanup(f); f.act = null; f.lock = false; f.armor = false; f.counter = false; f.airManual = false; f.noPush = false; f.dash = null;
+    clearSpec(f); if (!silent) stopAnim(f, 0.1);
+    if (!f.visible) setVis(f, true);
+  }
+  const onCancel = (f, fn) => { (f.cl || (f.cl = [])).push(fn); };
+  function runAct(f, dt) {
+    const a = f.act; if (!a) return;
+    f.dt = dt;
+    for (let g = 0; g < 10 && f.act === a; g++) {
+      if (a.wait > 0) { a.wait -= dt; if (a.wait > 0) return; }
+      if (a.cond) { a.cw += dt; if (!a.cond() && !(a.max && a.cw > a.max)) return; a.cond = null; }
+      let r; try { r = a.gen.next(); } catch (e) { console.warn('action error', e); cancelAct(f); return; }
+      if (r.done) { const kind = a.kind; cancelActDone(f); return; }
+      const v = r.value;
+      if (typeof v === 'number') { a.wait = v; return; }
+      else if (typeof v === 'function') { a.cond = v; a.cw = 0; a.max = 0; return; }
+      else if (v && v.until) { a.cond = v.until; a.cw = 0; a.max = v.max || 0; return; }
+    }
+  }
+  function cancelActDone(f) {
+    if (window.__trace) console.log('done', f.id, f.act && f.act.kind, state.t.toFixed(2), f.dt);
+    const was = f.act; cleanup(f); f.act = null; f.lock = false; f.armor = false; f.counter = false; f.airManual = false; f.noPush = false; clearSpec(f); stopAnim(f, 0.18);
+    if (was && was.kind === 'basic') { f.comboIdx = (f.comboIdx + 1) % 3; f.comboT = 0.65; if (f.comboIdx === 0) f.comboT = 0; }
+  }
+  function* during(f, dur, fn) { for (let t = 0; t < dur; t += f.dt) { fn(t, f.dt, t / dur); yield 0; } }
+
+  function setGuard(f,on) {
+    if (!!f.blocking===on) return;
+    f.blocking=on;
+    if (on) {
+      f.wantBasic=0;
+      play(f,'Idle_Shield_Loop',{fade:.085,loop:true});
+      fx.guard(f);
+    } else stopAnim(f,.09);
+  }
+  function releaseInputs(){
+    const p=F[state.p1];
+    if(!p)return;
+    p.held.fill(false);
+    p.touchGuard=false;
+    p.tapped=undefined;
+    p.wantBasic=0;
+    setGuard(p,false);
+  }
+  addEventListener('blur',releaseInputs);
+  document.addEventListener('visibilitychange',releaseInputs);
+
+  /* ---------- damage ---------- */
+  function addAw(f, amt) { if (f.awT > 0) return; f.aw = Math.min(100, f.aw + amt); }
+  /** returns 'hit' | 'miss' | 'countered' */
+  function hit(att, vic, o) {
+    if (vic.dead || state.over) return 'miss';
+    if (vic.inv > 0) return 'miss';
+    if (vic.blocking) {
+      const delta=wrapAngle(faceTo(vic.r,att.r.anchor.x,att.r.anchor.y)-vic.r.yaw);
+      if (Math.abs(delta)<1.43 && !o.breakGuard && o.kind!=='slam') {
+        const normal=fwdDir3(vic,_b);
+        const point=chest(vic,_a).addScaledVector(normal,.64);
+        const tint=col(vic.id==='garou'?0xa478ff:0x55dfff,2);
+        fx.ring(point,normal,tint,.08,.82,.26);
+        fx.burst(point,16,6,tint,.22,.08);
+        fx.light(point,tint,3,.15,4);
+        hitstop(.034); camFx.shake(.1); audio.ding();
+        vic.kv.addScaledVector(V2(normal.x,normal.z),-1.2);
+        play(vic,'Sword_Block',{fade:.035,speed:1.8});
+        return 'blocked';
+      }
+      setGuard(vic,false);
+    }
+    if (vic.counter && o.melee !== false) { vic.counterTrig = att; hitstop(.04); fx.light(chest(vic,_a),0x88eaff,6,.16,5); fx.ring(chest(vic, _a), _b.set(0, 0, 1).applyAxisAngle(_c.set(0, 1, 0), vic.r.yaw), col(0x7fe8ff, 2), 0.3, 2.2, 0.4); fx.burst(_a, 24, 5, col(0x9fe8ff, 2), 0.5, 0.12); audio.ding(); camFx.shake(0.15); hud.floatText(...Object.values(project(_a)), 'COUNTER', 'txt'); return 'countered'; }
+    let dmg = o.dmg * (att.awT > 0 ? 1.3 : 1) * (0.95 + Math.random() * 0.1);
+    vic.hp = Math.max(0, vic.hp - dmg); vic.lastHitT = state.t;
+    addAw(att, dmg / att.max * 160); addAw(vic, dmg / vic.max * 110);
+    chest(vic, _a); _a.y += rnd(0.15);
+    const heavy = o.kind !== 'light';
+    const p = project(_a);
+    hud.floatText(p.x + rnd(24), p.y + rnd(14), Math.round(dmg).toLocaleString('en-US'), vic.human ? 'me' : (heavy ? 'big' : ''));
+    // impact feedback
+    const hc = (o.color || col(0xfff0c0, 2.6)).clone().multiplyScalar(0.7);
+    fx.burst(_a, heavy ? 26 : 12, heavy ? 7 : 4.5, hc, heavy ? 0.55 : 0.35, heavy ? 0.16 : 0.1);
+    fx.sprite(_a, hc, heavy ? 2.4 : 1.4, 0.22);
+    fx.ring(_a,fwdDir3(att,_b),hc,.08,heavy?1.65:.85,heavy?.32:.2);
+    fx.light(_a,hc,heavy?6:2.8,.16,5);
+    if (o.melee!==false && att.act?.kind!=='basic') fx.slash(chest(att,_c),att.r.yaw,att.def.aura);
+    audio.hit(heavy); hitstop(o.hs ?? (heavy ? 0.085 : 0.045)); camFx.shake(o.shake ?? (heavy ? 0.22 : 0.08));
+    if (vic.human) hud.flash('#ff3b30', heavy ? 0.28 : 0.12);
+    hud.setHP(vic.side, vic.hp, vic.max);
+    if (vic.hp <= 0) { kill(vic, att, o); return 'hit'; }
+    // reactions
+    if (!vic.armor || heavy && !o.noArmor) {
+      const dir = V2(vic.r.anchor.x - att.r.anchor.x, vic.r.anchor.y - att.r.anchor.y); if (dir.lengthSq() < 1e-6) fwdV(att, dir); dir.normalize();
+      if (o.dir) dir.copy(o.dir);
+      if (vic.armor && !(o.kind === 'launch' || o.kind === 'slam')) return 'hit';
+      if (o.kind === 'light' && vic.act && vic.act.kind === 'react' && vic.act.heavy) { vic.kv.addScaledVector(dir, 1.5); return 'hit'; }
+      if (vic.act && vic.act.kind === 'react' && vic.act.juggle && o.kind !== 'slam') { vic.vy = Math.max(vic.vy, 2.2); vic.kv.addScaledVector(dir, 1.5); vic.jugT = 0.5; return 'hit'; }
+      startAct(vic, function* (f) { yield* gReact(f, { kind: o.kind, dir, kb: o.kb ?? (heavy ? 4 : 0.5), up: o.up || 0, juggle: o.juggle }); }, 'react', { heavy: o.kind !== 'light', juggle: !!o.juggle });
+    }
+    return 'hit';
+  }
+  const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
+  function fwdDir3(f, o) { return o.set(Math.sin(f.r.yaw), 0, Math.cos(f.r.yaw)); }
+  function hitstop(d) { state.hs = Math.max(state.hs, clamp(d,.03,.05)); }
+  function kill(vic, att, o) {
+    vic.dead = true; state.over = true; vic.hp = 0; cancelAct(vic, true);
+    state.slow = 1.4;
+    startAct(vic, function* (f) { f.kv.set(Math.sin(att.r.yaw), Math.cos(att.r.yaw)).multiplyScalar(14); play(f, 'Death01', { speed: 0.9, hold: true, fade: 0.05 }); yield 0.45; f.lying = true; yield 99; }, 'dead');
+    audio.boom(); hud.flash('#fff', 0.7);
+    state.bannerTimer=setTimeout(() => {
+      const win = att.human;
+      hud.banner(win ? 'VICTORY' : 'DEFEAT', `${att.info.name} wins`, [{ label: 'Rematch', run: () => onMatchEnd('rematch') }, { label: 'Character select', run: () => onMatchEnd('menu') }], win ? '#ffd34d' : '#ff6a5e');
+    }, 1600);
+  }
+
+  /* ---------- reactions ---------- */
+  function* gReact(f, o) {
+    f.lock = false;
+    if (o.kind === 'light') {
+      f.kv.addScaledVector(o.dir, o.kb * 6);
+      play(f, (state.t * 7 | 0) % 2 ? 'Hit_Head' : 'Hit_Chest', { speed: 1.25, fade: 0.03 });
+      yield 0.3; stopAnim(f, 0.1); return;
+    }
+    f.kv.copy(o.dir).multiplyScalar(o.kb * 4.5);
+    const up = o.up || (o.kind === 'slam' ? 0 : 0);
+    if (o.kind === 'slam') { f.vy = -18; f.airManual = false; }
+    else if (up) { f.vy = up; f.air = Math.max(f.air, 0.02); }
+    play(f, 'Hit_Knockback', { speed: o.juggle || up ? 0.22 : 1.0, from: o.juggle || up ? 0.1 : 0, fade: 0.04, hold: true });
+    f.jugT = 0.5;
+    if (o.juggle) f.juggle = true;
+    yield 0.16;
+    yield { until: () => f.air <= 0.001 && f.vy <= 0.01 && !f.juggleHold, max: 3 };
+    // landing
+    f.juggle = false;
+    if (f.anim) { f.anim.t = Math.max(f.anim.t, 0.42); f.anim.speed = 1.5; }
+    chest(f, _a); _a.y = groundAt(f) + 0.05;
+    fx.groundBurst(_a, 20, 4, col(0xffb27a, 1.6), 0.7, 0.35); fx.ring(_a, _b.set(0, 1, 0), col(0xffa060, 1.8), 0.3, 2.2, 0.4);
+    audio.hit(true); camFx.shake(0.18); hitstop(.035); fx.light(_a,0xffad62,4,.15,5);
+    f.lying = true; f.kv.multiplyScalar(0.6);
+    yield 0.55; f.inv = 1.1;
+    play(f, 'LayToIdle', { speed: 1.55, fade: 0.05 });
+    yield 0.62; f.lying = false; stopAnim(f, 0.2); yield 0.18;
+  }
+
+  /* ---------- basic attack ---------- */
+  function* gBasic(f) {
+    const o = oppOf(f), s = f.def.combo[f.comboIdx];
+    f.lock = true; snapFaceSoft(f);
+    play(f, s.clip, { speed: s.speed, fade: 0.04 });
+    const d = dist(f, o); f.dash = { v: V2(), t: 0 }; fwdV(f, f.dash.v).multiplyScalar(clamp(d - 1.35, 0, s.lunge) / 0.14); f.dash.t = 0.14;
+    audio.whoosh(1.4);
+    yield s.hit / s.speed;
+    fx.slash(chest(f,_a),f.r.yaw,col(f.def.aura,2),f.comboIdx===1?-1:1);
+    const res = melee(f, o, 2.15, 62, { dmg: s.dmg, kind: s.kind, kb: s.kb, color: f.def.aura.clone().multiplyScalar(2.2) });
+    f.hitLanded = res === 'hit';
+    yield Math.max(0.05, s.dur - s.hit / s.speed);
+    // brief cancel window for the next chain link
+    if (f.comboIdx < 2) { f.wantWin = 0.18; yield 0.05; }
+  }
+  function snapFaceSoft(f) { const o = oppOf(f); f.r.targetYaw = faceTo(f.r, o.r.anchor.x, o.r.anchor.y); const d = Math.abs(wrapAngle(f.r.targetYaw - f.r.yaw)); if (d < 1.3) f.r.yaw = f.r.targetYaw; }
+  function melee(att, vic, range, halfAng, o) {
+    const dx = vic.r.anchor.x - att.r.anchor.x, dz = vic.r.anchor.y - att.r.anchor.y, d = Math.hypot(dx, dz);
+    if (d > range) return 'miss';
+    const f = fwdV(att), ang = Math.acos(clamp((dx * f.x + dz * f.y) / (d || 1), -1, 1)) / DEG;
+    if (ang > halfAng) return 'miss';
+    if (Math.abs(att.air - vic.air) > 2.2) return 'miss';
+    return hit(att, vic, o);
+  }
+
+  /* ---------- helpers for skills ---------- */
+  const handsMid = (f, o) => { bonePos(f, 'LeftHand', _c); bonePos(f, 'RightHand', _d); return o.copy(_c).add(_d).multiplyScalar(0.5); };
+  function announce(f, name) { if (f.human) hud.floatText(innerWidth / 2, innerHeight * 0.28, name, 'txt'); }
+  function lightAt(p, c, i, l = 0.5, d = 16) { fx.light(p, c, i, l, d); }
+  function beamTick(f, h, o, dir3, origin, len, rad, fn) { /* inside-beam test for the opponent */
+    const v = oppOf(f); chest(v, _d);
+    const rel = _a.copy(_d).sub(origin), along = rel.dot(dir3); if (along < 0 || along > len) return false;
+    const perp = rel.addScaledVector(dir3, -along).length(); return perp < rad + 0.55;
+  }
+
+  /* ═══════════════ GOKU ═══════════════ */
+  function* gKame(f) {
+    const o = oppOf(f);
+    f.lock = true; f.noPush = false; announce(f, 'Kamehameha');
+    setSpec(f, SP.kameCharge, 1, 7);
+    camFx.frame(1.35,.12); onCancel(f,()=>camFx.frame(0));
+    const orb = fx.orb({ core: 0xffffff, edge: 0x35a8ff, radius: 0.05 }); onCancel(f, () => orb.kill());
+    audio.charge(1.0);
+    let held = 0; const MINH = 0.5, MAXH = 1.15;
+    const mid = new THREE.Vector3();
+    while (true) {
+      held += f.dt;
+      handsMid(f, mid); fwdDir3(f, _b); mid.addScaledVector(_b, 0.0); orb.pos.copy(mid);
+      const c = clamp(held / MAXH, 0, 1); orb.radius = 0.1 + 0.34 * c * spring(c); orb.pos.y += 0.02;
+      if (Math.random() < 0.9) { const a = Math.random() * 6.28, rr = 1.2 + Math.random() * 0.8, ox = Math.cos(a) * rr, oy = (Math.random() - 0.4) * rr, oz = Math.sin(a) * rr; fx.emit(mid.x + ox, mid.y + oy, mid.z + oz, -ox * 3.4, -oy * 3.4, -oz * 3.4, col(0x7fd0ff, 2.2), 0.28, 0.1); }
+      lightAt(mid, 0x58b8ff, 6 * c + 2, 0.1, 6);
+      f.holdPct = clamp((held - MINH) / (MAXH - MINH), 0, 1);
+      if (held >= MINH && !f.held[0]) break; if (held >= MAXH) break;
+      yield 0;
+    }
+    f.holdPct = 0; if (window.__trace) console.log('kame release', held.toFixed(2), state.t.toFixed(2));
+    const c = clamp((held - MINH) / (MAXH - MINH), 0, 1);
+    // fire
+    const windup=SP.kameCharge(1), strike=SP.kameFire(1);
+    yield* during(f,.105,(t,dt,u)=>{
+      const ease=spring(u*.64);
+      setSpec(f,()=>Object.fromEntries(Object.entries(strike).map(([name,angles])=>
+        [name,angles.map((angle,i)=>lerp(windup[name]?.[i]??0,angle,ease))])),1,26);
+      handsMid(f,orb.pos);
+      orb.radius=.18+.24*(1-u)**2;
+    });
+    setSpec(f,SP.kameFire,1,26);
+    f.lock=false;
+    handsMid(f, mid); const dir = new THREE.Vector3(); fwdDir3(f, dir);
+    orb.kill();
+    const radius = 0.5 + 0.35 * c, len = 26, DUR = 1.1;
+    const beam = fx.beam({ core: 0xffffff, edge: 0x2f9bff, radius, len }); onCancel(f, () => { beam.kill(); camFx.frame(0); }); camFx.frame(2.8, 0.45);
+    audio.beam(DUR); audio.boom(); camFx.shake(0.4); camFx.fov(-5); hud.flash('#9fdcff', 0.3);
+    fx.ring(mid, dir, col(0x8fd8ff, 2.4), 0.2, 2.4, 0.45); fx.sprite(mid, col(0xbfe8ff, 2.2), 1.8, 0.35);
+    let hitDone = false;
+    yield* during(f, DUR, (t, dt, u) => {
+      handsMid(f, mid); fwdDir3(f, dir);
+      const r = radius * (t < 0.12 ? spring(t / 0.12) : u > 0.82 ? ((1 - u) / 0.18)**2 : 1) * (1 + 0.05 * Math.sin(t * 60));
+      beam.radius = Math.max(0.02, r); beam.set(mid, dir); beam.len = len;
+      fx.emit(mid.x, mid.y, mid.z, dir.x * 9 + rnd(3), rnd(3), dir.z * 9 + rnd(3), col(0xbfe8ff, 2.4), 0.35, 0.12 + 0.1 * c);
+      lightAt(_a.copy(mid).addScaledVector(dir, 2.2), 0x58b8ff, 10, 0.1, 12);
+      const o2 = oppOf(f);
+      if (beamTick(f, beam, o2, dir, mid, len, beam.radius)) {
+        if (!hitDone) { hitDone = true; hit(f, o2, { dmg: 1750 * (1 + 0.7 * c), kind: 'launch', kb: 5, color: col(0x9fe0ff, 3), shake: 0.35, hs: 0.1, melee: false, noArmor: true, dir: V2(dir.x, dir.z).normalize() }); }
+        else if (t > 0.2 && Math.floor(t * 10) !== Math.floor((t - dt) * 10)) hit(f, o2, { dmg: 90, kind: 'light', kb: 0, melee: false, shake: 0.12, hs: 0.0, color: col(0x9fe0ff, 3) });
+        if (!o2.dead) o2.kv.addScaledVector(V2(dir.x, dir.z), 22 * dt);
+        chest(o2, _d); if (Math.random() < 0.8) fx.burst(_d, 3, 5, col(0xcfeeff, 3), 0.4, 0.14);
+      }
+    });
+    beam.kill(); camFx.frame(0); setSpec(f, SP.kameFire, 0, 8);
+    fx.burst(mid, 10, 3, col(0xbfe8ff, 2), 0.4, 0.1);
+    yield 0.28;
+  }
+
+  function* gMeteor(f) {
+    const o = oppOf(f);
+    f.lock = true; announce(f, 'Meteor Combination'); f.inv = 0.35;
+    // rush
+    const d = dist(f, o), to = Math.max(0, d - 1.45), T = clamp(to / 16, 0.1, 0.32);
+    play(f, 'Sword_Dash', { speed: 3.2, from: 0.15, fade: 0.03 }); audio.whoosh(2);
+    const start = f.r.anchor.clone(), dirv = V2(o.r.anchor.x - start.x, o.r.anchor.y - start.y).normalize();
+    f.r.targetYaw = Math.atan2(dirv.x, dirv.y); f.r.yaw = f.r.targetYaw;
+    camFx.fov(7);
+    yield* during(f, T, (t, dt, u) => {
+      const e = u * u * (3 - 2 * u); f.r.anchor.set(start.x + dirv.x * to * e, start.y + dirv.y * to * e);
+      chest(f, _a); fx.emit(_a.x, _a.y + rnd(0.5), _a.z, -dirv.x * 6, rnd(1), -dirv.y * 6, col(0xffc060, 2.6), 0.35, 0.16);
+      fx.sprite(_a, col(0xffa030, 2), 1.1, 0.16);
+    });
+    snapFace(f);
+    // flurry – the victim is juggled in the air while the combo lands
+    const seq = [['Punch_Jab', 1.7, 0.2], ['Punch_Cross', 1.8, 0.3], ['Melee_Hook', 1.5, 0.27], ['Punch_Jab', 1.8, 0.2], ['Punch_Cross', 1.9, 0.3], ['Melee_Hook', 1.6, 0.27]];
+    f.inv = 0.01; let hits = 0;
+    for (let i = 0; i < seq.length; i++) {
+      const [clip, sp, ht] = seq[i];
+      play(f, clip, { speed: sp * 1.35, fade: 0.025 }); audio.whoosh(2.2);
+      yield ht / (sp * 1.35);
+      snapFace(f);
+      const res = melee(f, o, 2.5, 80, { dmg: 330, kind: i === 0 ? 'launch' : 'light', up: i === 0 ? 3.0 : 0, juggle: true, kb: 0.3, color: col(0xffb440, 3), hs: 0.04, shake: 0.12, dir: V2(Math.sin(f.r.yaw), Math.cos(f.r.yaw)) });
+      if (res === 'hit') { hits++; chest(o, _a); fx.ring(_a, fwdDir3(f, _b), col(0xff9020, 2.4), 0.2, 1.7, 0.25); fx.burst(_a, 14, 6, col(0xffc860, 3), 0.4, 0.12); if (o.air > 0.1 || o.juggle) { o.vy = Math.max(o.vy, 1.3); o.jugT = 0.5; } }
+      else if (i === 0) break;
+      yield 0.1;
+    }
+    if (hits > 0 && !o.dead) {
+      // slam
+      play(f, 'OverhandThrow', { speed: 2.0, fade: 0.04 }); audio.whoosh(1.2);
+      yield 0.2;
+      snapFace(f);
+      const res = melee(f, o, 2.6, 90, { dmg: 780, kind: 'slam', juggle: false, kb: 1.4, color: col(0xff8a30, 3.4), hs: 0.14, shake: 0.5, dir: V2(Math.sin(f.r.yaw), Math.cos(f.r.yaw)) });
+      if (res === 'hit') { o.vy = -20; o.jugT = 0; o.juggle = false; fx.ring(chest(o, _a), _b.set(0, 1, 0), col(0xffa040, 2), 0.3, 3, 0.4); }
+      yield 0.2;
+    }
+    yield 0.2;
+  }
+
+  function* gInstant(f) {
+    const o = oppOf(f);
+    f.lock = true; announce(f, 'Instant Transmission'); f.inv = 0.7;
+    setSpec(f, SP.twoFingers, 1, 18); audio.charge(0.35);
+    bonePos(f, 'Head', _a); fx.ring(_a, _b.set(0, 1, 0), col(0x9fe8ff, 2.4), 0.2, 1.3, 0.35); fx.sprite(_a, col(0xbff2ff, 2.5), 1.4, 0.35);
+    yield 0.32;
+    // vanish
+    chest(f, _a); const p0 = _a.clone(); fx.burst(p0, 30, 6, col(0xbfeeff, 2.8), 0.5, 0.14);
+    { const pil = fx.beam({ core: 0xffffff, edge: 0x58d8ff, radius: 0.1, len: 7 }); pil.set(_b.set(p0.x, p0.y - 1.6, p0.z), _c.set(0, 1, 0)); setTimeout(() => pil.kill(), 260); }
+    fx.sprite(p0, col(0xffffff, 2), 2.2, 0.3); audio.warp(); hud.flash('#bff2ff', 0.25);
+    setVis(f, false); onCancel(f, () => setVis(f, true)); clearSpec(f, 30);
+    yield 0.14;
+    // arrive behind the opponent
+    const of = fwdV(o), bx = o.r.anchor.x - of.x * 1.35, bz = o.r.anchor.y - of.y * 1.35;
+    teleport(f, bx, bz); snapFace(f); f.inv = 0.4;
+    setVis(f, true); play(f, 'Punch_Cross', { speed: 1.9, fade: 0.02, from: 0.1 }); camFx.fov(6);
+    chest(f, _a); fx.burst(_a, 30, 6, col(0xbfeeff, 2.8), 0.5, 0.14); fx.sprite(_a, col(0xffffff, 2), 2, 0.3); fx.ring(_a, _b.set(0, 1, 0), col(0x7fe0ff, 2.0), 0.3, 2.4, 0.4); audio.warp();
+    yield 0.14;
+    snapFace(f);
+    melee(f, o, 3, 120, { dmg: 1250, kind: 'launch', up: 2.2, kb: 5, color: col(0xbff2ff, 3.2), hs: 0.1, shake: 0.35, noArmor: true });
+    yield 0.4;
+  }
+
+  function* gSpirit(f) {
+    const o = oppOf(f);
+    f.lock = true; announce(f, 'Spirit Bomb'); f.spiritDone = false;
+    setSpec(f, SP.armsUp, 1, 6); audio.charge(2.2);
+    const orb = fx.orb({ core: 0xf4fbff, edge: 0x4a9bff, radius: 0.05 }); onCancel(f, () => { orb.kill(); });
+    const WIND = 2.2; const base = new THREE.Vector3();
+    onCancel(f, () => { if (!f.spiritDone) { f.cdSet && f.cdSet(0.5); } });
+    yield* during(f, WIND, (t, dt, u) => {
+      bonePos(f, 'Head', base); base.y += 1.55 + 0.9 * u*u*(3-2*u); orb.pos.copy(base);
+      orb.radius = 0.1 + 1.7 * Math.pow(u, 0.8); orb.alpha = 1;
+      for (let i = 0; i < 4; i++) {
+        const a = Math.random() * 6.28, rr = 5 + Math.random() * 6, y = Math.random() * 6;
+        fx.emit(base.x + Math.cos(a) * rr, base.y - 2.5 + y, base.z + Math.sin(a) * rr, -Math.cos(a) * rr * 0.9, (base.y - (base.y - 2.5 + y)) * 0.8, -Math.sin(a) * rr * 0.9, col(i % 2 ? 0x8fe8ff : 0xffffff, 2.4), 0.95, 0.13);
+      }
+      lightAt(base, 0x66b8ff, 4 + 22 * u, 0.1, 22);
+      if (Math.floor(t * 8) !== Math.floor((t - dt) * 8)) fx.ring(_a.set(f.r.anchor.x, groundAt(f) + 0.05, f.r.anchor.y), _b.set(0, 1, 0), col(0x7fd0ff, 1.8), 0.4, 3.4, 0.7, { alpha: 0.7 });
+      camFx.shake(0.02 + 0.05 * u);
+    });
+    f.spiritDone = true; f.armor = false;
+    // throw
+    play(f, 'OverhandThrow', { speed: 1.7, fade: 0.04 }); setSpec(f, SP.armsUp, 0, 22); audio.whoosh(0.7);
+    yield 0.2;
+    const tgt = new THREE.Vector3(), dv = new THREE.Vector3(); const vel = 17;
+    camFx.fov(5);
+    for (let t = 0; t < 2.6; t += f.dt) {
+      chest(o, tgt); dv.copy(tgt).sub(orb.pos); const d = dv.length();
+      if (d < 1.4 + orb.radius * 0.4) break;
+      orb.pos.addScaledVector(dv.normalize(), vel * f.dt * (.25+.75*outExpo(t/.38))); orb.radius = Math.max(orb.radius, 1.2);
+      fx.emit(orb.pos.x, orb.pos.y, orb.pos.z, rnd(1), rnd(1), rnd(1), col(0x9fe0ff, 2.4), 0.5, 0.35);
+      lightAt(orb.pos, 0x66b8ff, 18, 0.1, 20);
+      yield 0;
+    }
+    // detonation
+    const c = orb.pos.clone(); orb.kill();
+    const gy = groundAt(f); const gp = _a.set(c.x, gy + 0.05, c.z).clone();
+    fx.sprite(c, col(0xffffff, 4), 14, 0.5, { grow: 1.4 }); fx.sprite(c, col(0x66b8ff, 2.6), 22, 0.9, { grow: 1.6 });
+    fx.ring(gp, _b.set(0, 1, 0), col(0xbfe8ff, 2.6), 0.5, 11, 0.8); fx.ring(gp, _b.set(0, 1, 0), col(0x58a8ff, 2.2), 0.3, 8, 1.0);
+    fx.ring(c, _b.set(1, 0, 0), col(0xffffff, 2.4), 0.5, 9, 0.6); fx.ring(c, _b.set(0, 0, 1), col(0x9fe0ff, 2.4), 0.5, 9, 0.6);
+    fx.burst(c, 120, 18, col(0xcfeeff, 3), 1.2, 0.3); fx.groundBurst(gp, 70, 11, col(0x9fd8ff, 2), 1.2, 0.5);
+    lightAt(c, 0x9fd8ff, 60, 0.8, 34); audio.boom(); camFx.shake(1.0); camFx.fov(-10); hud.flash('#e8f6ff', 0.9);
+    hitstop(0.12);
+    for (const v of [o]) {
+      const dd = Math.hypot(v.r.anchor.x - c.x, v.r.anchor.y - c.z);
+      if (dd < 7) hit(f, v, { breakGuard:true, dmg: 3600 * (1 - dd / 12), kind: 'launch', up: 5, kb: 9, color: col(0xcfeeff, 3.4), melee: false, noArmor: true, shake: 1, hs: 0.15, dir: V2(v.r.anchor.x - c.x, v.r.anchor.y - c.z).normalize() });
+    }
+    yield 0.5;
+  }
+
+  /* ═══════════════ GAROU ═══════════════ */
+  function* gWater(f) {
+    f.lock = true; announce(f, 'Water Stream Rock Smashing Fist');
+    play(f, 'Sword_Block', { speed: 1.4, fade: 0.06, hold: true }); f.counter = true; f.counterTrig = null; audio.whoosh(0.8);
+    const wc = col(0x6fe4ff, 2.2), t0 = state.t;
+    const WIN = 1.05; let tt = 0;
+    while (tt < WIN && !f.counterTrig) {
+      tt += f.dt; chest(f, _a);
+      for (let i = 0; i < 3; i++) { const a = tt * 9 + i * 2.1, rr = 0.9 + 0.12 * Math.sin(tt * 5 + i); fx.emit(_a.x + Math.cos(a) * rr, _a.y - 0.2 + i * 0.28, _a.z + Math.sin(a) * rr, Math.sin(a) * 3, 0.4, -Math.cos(a) * 3, wc, 0.4, 0.1); }
+      if (Math.floor(tt * 6) !== Math.floor((tt - f.dt) * 6)) fx.ring(_b.set(f.r.anchor.x, groundAt(f) + f.r.baseY + 0.9 + f.air, f.r.anchor.y), _c.set(0, 1, 0), wc, 0.4, 1.7, 0.5, { alpha: 0.6 });
+      yield 0;
+    }
+    f.counter = false;
+    const att = f.counterTrig;
+    if (!att) { stopAnim(f, 0.25); yield 0.55; return; }          // whiffed – punishable
+    // retaliate: slip to the attacker and chop
+    f.inv = 1.4; audio.warp(); hitstop(0.12);
+    chest(f, _a); fx.burst(_a, 24, 6, wc, 0.5, 0.14);
+    const ad = V2(att.r.anchor.x - f.r.anchor.x, att.r.anchor.y - f.r.anchor.y).normalize();
+    teleport(f, att.r.anchor.x - ad.x * 1.3, att.r.anchor.y - ad.y * 1.3); snapFace(f);
+    yield 0.12;
+    const seq = [['Melee_Hook', 2.6, 0.27], ['Punch_Jab', 2.9, 0.2], ['Sword_Regular_A', 2.7, 0.23], ['Melee_Hook', 2.8, 0.27], ['Sword_Regular_B', 2.6, 0.37], ['Punch_Cross', 2.9, 0.3]];
+    for (let i = 0; i < seq.length; i++) {
+      const [clip, sp, ht] = seq[i];
+      play(f, clip, { speed: sp, fade: 0.02 }); audio.whoosh(2);
+      yield ht / sp; snapFace(f);
+      const r = melee(f, att, 2.6, 90, { dmg: 300, kind: 'light', kb: 0.2, color: wc.clone().multiplyScalar(1.4), hs: 0.04, shake: 0.12 });
+      chest(att, _a); fx.ring(_a, fwdDir3(f, _b), wc, 0.2, 1.5, 0.25);
+      if (r === 'hit') att.kv.addScaledVector(V2(Math.sin(f.r.yaw), Math.cos(f.r.yaw)), 0.8);
+      yield 0.06;
+    }
+    // redirecting palm
+    play(f, 'Sword_Attack', { speed: 1.9, fade: 0.04 }); yield 0.3; snapFace(f);
+    const side = Math.random() < 0.5 ? 1 : -1, fd = fwdV(f);
+    melee(f, att, 2.8, 100, { dmg: 900, kind: 'launch', up: 1.6, kb: 7, color: wc.clone().multiplyScalar(1.8), hs: 0.14, shake: 0.5, noArmor: true, dir: V2(fd.x + -fd.y * side * 1.1, fd.y + fd.x * side * 1.1).normalize() });
+    fx.ring(chest(att, _a), _b.set(0, 1, 0), wc, 0.3, 4.5, 0.6); fx.groundBurst(_a.set(att.r.anchor.x, groundAt(att) + 0.05, att.r.anchor.y), 30, 6, wc, 0.9, 0.3);
+    yield 0.35;
+  }
+
+  function* gFission(f) {
+    const o = oppOf(f);
+    f.lock = true; announce(f, 'Nuclear Fission Strike');
+    play(f, 'Punch_Cross', { speed: 0.5, fade: 0.08, from: 0 }); audio.charge(0.7);
+    const fistC = col(0xff7a3a, 2.6);
+    const orb = fx.orb({ core: 0xffffff, edge: 0xff5a1a, radius: 0.05 }); onCancel(f, () => orb.kill());
+    yield* during(f, 0.62, (t, dt, u) => {
+      bonePos(f, 'RightHand', orb.pos); orb.radius = 0.08 + 0.34 * u;
+      fx.emit(orb.pos.x + rnd(0.7), orb.pos.y + rnd(0.7), orb.pos.z + rnd(0.7), 0, 0, 0, fistC, 0.25, 0.12, { drag: -8 });
+      lightAt(orb.pos, 0xff6a2a, 3 + 10 * u, 0.1, 8); camFx.shake(0.015 + 0.05 * u);
+      if (f.anim) f.anim.speed = 0.35 + 0.1 * u;
+    });
+    // dash + strike
+    const d = dist(f, o), to = Math.max(0, d - 1.4), start = f.r.anchor.clone(), dv = V2(o.r.anchor.x - start.x, o.r.anchor.y - start.y).normalize();
+    snapFace(f); if (f.anim) { f.anim.speed = 2.1; f.anim.t = 0.24; }
+    camFx.fov(8); audio.whoosh(2.4);
+    yield* during(f, 0.17, (t, dt, u) => {
+      const ease=outExpo(u*.8); f.r.anchor.set(start.x + dv.x * to * ease, start.y + dv.y * to * ease); chest(f, _a);
+      fx.emit(_a.x, _a.y + rnd(0.4), _a.z, -dv.x * 7, rnd(1), -dv.y * 7, col(0xff9a50, 2.6), 0.35, 0.18); fx.sprite(_a, col(0xff7a30, 2), 1.2, 0.15);
+    });
+    yield 0.05;
+    snapFace(f); bonePos(f, 'RightHand', _a);
+    const impact = _a.clone(); orb.kill();
+    const gy = groundAt(f), gp = new THREE.Vector3(f.r.anchor.x + Math.sin(f.r.yaw) * 1.2, gy + 0.05, f.r.anchor.y + Math.cos(f.r.yaw) * 1.2);
+    // shockwave (always – it breaks blocks / radiates even on a whiff)
+    fx.sprite(impact, col(0xffffff, 1.8), 2.2, 0.25, { grow: 1.8 }); fx.sprite(impact, col(0xff6a2a, 1.6), 3.6, 0.4, { grow: 1.4 });
+    fx.ring(gp, _b.set(0, 1, 0), col(0xffffff, 1.8), 0.4, 8.5, 0.55); fx.ring(gp, _b.set(0, 1, 0), col(0xff6a20, 1.6), 0.3, 6.5, 0.8);
+    fx.ring(impact, fwdDir3(f, _b), col(0xffd0a0, 2.6), 0.3, 5, 0.45);
+    fx.burst(impact, 40, 12, col(0xffa060, 1.8), 0.8, 0.14); fx.groundBurst(gp, 30, 8, col(0xff8a40, 1.3), 0.9, 0.3);
+    fx.ring(gp,new THREE.Vector3(0,1,0),col(0xff4212,2),.14,2.5,.62,{mode:2});
+    lightAt(impact, 0xff7a30, 45, 0.6, 24); audio.boom(); camFx.shake(0.9); hud.flash('#ffd9b0', 0.35); hitstop(0.1);
+    const v = o, dd = Math.hypot(v.r.anchor.x - gp.x, v.r.anchor.y - gp.z);
+    if (dd < 4.5 && Math.abs(v.air - f.air) < 2.5) hit(f, v, { breakGuard:true, dmg: 2250 * (dd < 2 ? 1 : 0.7), kind: 'launch', up: 1.2, kb: 8.5, color: col(0xffb070, 3.4), shake: 0.9, hs: 0.15, noArmor: true, dir: V2(v.r.anchor.x - f.r.anchor.x, v.r.anchor.y - f.r.anchor.y).normalize() });
+    yield 0.45;
+  }
+
+  function* gGate(f) {
+    const o = oppOf(f);
+    f.lock = true; announce(f, 'Hyperspace Gate'); f.inv = 0.5;
+    const fd = fwdV(f); chest(f, _a);
+    const p1 = _a.clone().addScaledVector(_b.set(fd.x, 0, fd.y), 0.9);
+    const ptop = new THREE.Vector3(o.r.anchor.x, groundAt(o) + 4.2, o.r.anchor.y);
+    const g1 = fx.portal(p1, _b.set(fd.x, 0, fd.y).negate(), 1.2, 2.4); const g2 = fx.portal(ptop, _c.set(0, -1, 0), 1.5, 2.4);
+    onCancel(f, () => { g1.kill(); g2.kill(); });
+    audio.warp(); play(f, 'Spell_Simple_Enter', { speed: 1.3, hold: true, fade: 0.06 });
+    camFx.shake(0.12); fx.burst(p1, 22, 5, col(0x9f8cff, 2.6), 0.6, 0.14);
+    yield 0.5;
+    // dive into the gate
+    setVis(f, false); onCancel(f, () => setVis(f, true)); fx.burst(p1, 30, 7, col(0xc5a8ff, 3), 0.6, 0.16); fx.sprite(p1, col(0xb090ff, 3), 3, 0.3); audio.warp();
+    yield 0.18;
+    // appear out of the upper gate
+    f.airManual = true; f.noPush = true; f.air = 4.2;
+    { const bx = f.r.anchor.x - o.r.anchor.x, bz = f.r.anchor.y - o.r.anchor.y, bl = Math.hypot(bx, bz) || 1; teleport(f, o.r.anchor.x + bx / bl * 1.3, o.r.anchor.y + bz / bl * 1.3); }
+    snapFace(f); setVis(f, true);
+    fx.burst(ptop, 30, 6, col(0xc5a8ff, 3), 0.6, 0.16); fx.sprite(ptop, col(0xb090ff, 3), 4, 0.3);
+    play(f, 'OverhandThrow', { speed: 0.35, from: 0.12, fade: 0.05, hold: true });
+    yield 0.28;
+    // plunge
+    if (f.anim) { f.anim.speed = 2.4; }
+    audio.whoosh(2.5); camFx.fov(7);
+    const a0 = f.air; yield* during(f, 0.16, (t, dt, u) => {
+      f.air = lerp(a0, 0.0, u * u); chest(f, _a); fx.emit(_a.x, _a.y + 1, _a.z, rnd(1), 6, rnd(1), col(0xb090ff, 2.8), 0.4, 0.2);
+    });
+    f.air = 0.0; snapFace(f);
+    const gp = _a.set(f.r.anchor.x, groundAt(f) + 0.05, f.r.anchor.y).clone();
+    fx.ring(gp, _b.set(0, 1, 0), col(0xc5a8ff, 2.6), 0.4, 7, 0.6); fx.groundBurst(gp, 40, 8, col(0xa58cff, 2.2), 0.9, 0.35); lightAt(gp.clone().setY(1.2), 0x9a7cff, 30, 0.5, 20); audio.boom(); camFx.shake(0.7);
+    hitstop(.05);
+    const res = hit(f, o, { dmg: 1300, kind: 'launch', up: 9, juggle: true, kb: 1.2, color: col(0xcab0ff, 3.4), shake: 0.7, hs: 0.14, melee: false, noArmor: true, dir: V2(f.r.anchor.x - o.r.anchor.x, f.r.anchor.y - o.r.anchor.y).normalize().multiplyScalar(-1) });
+    g1.kill(); g2.kill();
+    if (res !== 'hit' || o.dead) { f.airManual = false; yield 0.35; return; }
+    // follow up in the air
+    f.airManual = true; o.juggleHold = true; onCancel(f, () => { o.juggleHold = false; });
+    const a1 = f.air; audio.warp(); fx.burst(chest(f, _a), 16, 5, col(0xc5a8ff, 2.6), 0.4, 0.12);
+    yield* during(f, 0.2, (t, dt, u) => { f.air = lerp(a1, Math.max(0, o.air - 0.2), outExpo(u)); f.r.anchor.set(lerp(f.r.anchor.x, o.r.anchor.x - Math.sin(f.r.yaw) * 1.3, 0.3), lerp(f.r.anchor.y, o.r.anchor.y - Math.cos(f.r.yaw) * 1.3, 0.3)); snapFace(f); });
+    for (const [clip, ht, dm] of [['Punch_Cross', 0.3, 520], ['Melee_Hook', 0.27, 560]]) {
+      play(f, clip, { speed: 2.2, fade: 0.03 }); audio.whoosh(2.2); yield ht / 2.2; snapFace(f); f.air = lerp(f.air, Math.max(0, o.air - 0.2), 0.6);
+      melee(f, o, 3, 120, { dmg: dm, kind: 'light', juggle: true, kb: 0.2, color: col(0xcab0ff, 3.2), hs: 0.05, shake: 0.15 });
+      o.vy = Math.max(o.vy, 1.6); o.jugT = 0.5; chest(o, _a); fx.ring(_a, fwdDir3(f, _b), col(0xb090ff, 2.4), 0.2, 1.6, 0.3); yield 0.1;
+    }
+    // downward smash
+    play(f, 'OverhandThrow', { speed: 2.0, fade: 0.04 }); yield 0.22; snapFace(f);
+    o.juggleHold = false;
+    const r2 = melee(f, o, 3.2, 120, { dmg: 880, kind: 'slam', kb: 1.5, color: col(0xcab0ff, 3.6), hs: 0.14, shake: 0.6, dir: V2(Math.sin(f.r.yaw), Math.cos(f.r.yaw)) });
+    if (r2 === 'hit') { o.vy = -20; o.jugT = 0; o.juggle = false; }
+    const a2 = f.air; yield* during(f, 0.25, (t, dt, u) => { f.air = lerp(a2, 0, u*u); });
+    f.air = 0; yield 0.3;
+  }
+
+  function* gSerious(f) {
+    const o = oppOf(f);
+    f.lock = true; announce(f, 'Mode: Serious Punch'); f.armor = true;
+    play(f, 'Spell_Simple_Enter', { speed: 0.9, hold: true, fade: 0.1 }); setSpec(f, SP.garouBoth, 0.5, 6); audio.charge(1.5);
+    f.airManual = true; const a0 = f.air;
+    const orb = fx.orb({ core: 0xf3eaff, edge: 0x7a3cff, radius: 0.05 }); onCancel(f, () => orb.kill());
+    const mid = new THREE.Vector3();
+    yield* during(f, 1.45, (t, dt, u) => {
+      f.air = lerp(a0, 1.2, u * u * (3 - 2 * u)); handsMid(f, mid); fwdDir3(f, _b); mid.addScaledVector(_b, 0.35); orb.pos.copy(mid); orb.radius = 0.1 + 0.62 * u*u*(3-2*u);
+      for (let i = 0; i < 4; i++) { const a = Math.random() * 6.28, rr = 3 + Math.random() * 5; fx.emit(mid.x + Math.cos(a) * rr, mid.y + (Math.random() - 0.5) * 3, mid.z + Math.sin(a) * rr, -Math.cos(a) * rr * 1.0, 0, -Math.sin(a) * rr * 1.0, col(i % 2 ? 0xb59bff : 0x6fe0ff, 2.6), 0.9, 0.12); }
+      lightAt(mid, 0x8a5cff, 4 + 14 * u, 0.1, 14); camFx.shake(0.02 + 0.07 * u);
+      if (Math.floor(t * 6) !== Math.floor((t - dt) * 6)) fx.ring(_a.set(f.r.anchor.x, groundAt(f) + 0.05, f.r.anchor.y), _b.set(0, 1, 0), col(0x9a7cff, 2), 0.5, 4.5, 0.7, { alpha: 0.7 });
+    });
+    f.armor = false;
+    // fire
+    snapFace(f); setSpec(f, SP.garouBoth, 1, 30); orb.kill();
+    handsMid(f, mid); const dir3 = new THREE.Vector3(); fwdDir3(f, dir3);
+    const radius = 1.25, len = 40, DUR = 1.5, yaw0 = f.r.yaw;
+    const beam = fx.beam({ core: 0xffffff, edge: 0x7a3cff, radius, len }); onCancel(f, () => { beam.kill(); camFx.frame(0); }); camFx.frame(3.25, 1.0);
+    audio.beam(DUR); audio.boom(); camFx.shake(0.9); camFx.fov(-9); hud.flash('#d8c8ff', 0.7);
+    fx.ring(mid, dir3, col(0xcab0ff, 2.8), 0.3, 5, 0.6); fx.sprite(mid, col(0xe8d8ff, 3.4), 6, 0.5);
+    let hitDone = false;
+    const aim = V2();
+    yield* during(f, DUR, (t, dt, u) => {
+      handsMid(f, mid);
+      // sweep: starts on the target, glides across the arena
+      const sweep = Math.sin(u * Math.PI*2) * .135;
+      const yaw = yaw0 + sweep; dir3.set(Math.sin(yaw), -0.02, Math.cos(yaw)).normalize();
+      f.r.yaw = f.r.targetYaw = yaw;
+      const r = radius * (t < 0.15 ? spring(t / 0.15) : u > 0.85 ? ((1 - u) / 0.15)**2 : 1) * (1 + 0.05 * Math.sin(t * 50));
+      beam.radius = Math.max(0.02, r); beam.set(mid, dir3); beam.len = len;
+      fx.emit(mid.x, mid.y, mid.z, dir3.x * 14 + rnd(4), rnd(4), dir3.z * 14 + rnd(4), col(0xd8c8ff, 2.8), 0.4, 0.22);
+      lightAt(_a.copy(mid).addScaledVector(dir3, 3), 0x8a5cff, 18, 0.1, 16); camFx.shake(0.18);
+      // wave rings on the ground along the beam
+      if (Math.floor(t * 9) !== Math.floor((t - dt) * 9)) { _c.copy(mid).addScaledVector(dir3, 4 + (t * 18) % 18); _c.y = groundAt(f) + 0.05; fx.ring(_c, _d.set(0, 1, 0), col(0xb59bff, 2.2), 0.4, 3, 0.5, { alpha: 0.7 }); fx.groundBurst(_c, 6, 4, col(0x9a7cff, 2), 0.6, 0.3); }
+      const o2 = oppOf(f);
+      if (beamTick(f, beam, o2, dir3, mid, len, beam.radius)) {
+        if (!hitDone) { hitDone = true; hit(f, o2, { dmg: 4300, kind: 'launch', up: 3, kb: 12, color: col(0xe0d0ff, 3.6), shake: 1, hs: 0.16, melee: false, noArmor: true, dir: V2(dir3.x, dir3.z).normalize() }); }
+        else if (Math.floor(t * 8) !== Math.floor((t - dt) * 8)) hit(f, o2, { dmg: 140, kind: 'light', kb: 0, melee: false, shake: 0.2, hs: 0, color: col(0xe0d0ff, 3) });
+        if (!o2.dead) o2.kv.addScaledVector(V2(dir3.x, dir3.z), 24 * dt);
+      }
+    });
+    beam.kill(); camFx.frame(0); setSpec(f, SP.garouBoth, 0, 8);
+    const a1 = f.air; yield* during(f, 0.45, (t, dt, u) => { f.air = lerp(a1, 0, u * u); });
+    f.air = 0; yield 0.2;
+  }
+
+  const SKILLS = { goku: [gKame, gMeteor, gInstant, gSpirit], garou: [gWater, gFission, gGate, gSerious] };
+
+  /* ---------- awakening ---------- */
+  function awaken(f) {
+    if (f.dead || state.over || f.aw < 100 || f.awT > 0) return;
+    f.awT = 15; f.aw = 100; announce(f, f.def.awakeName);
+    chest(f, _a); fx.ring(_a.clone().setY(groundAt(f) + 0.05), _b.set(0, 1, 0), col(f.def.aura, 2.6), 0.4, 8, 0.8); fx.ring(_a, _b.set(0, 1, 0), col(f.def.aura, 2.6), 0.4, 5, 0.6);
+    fx.burst(_a, 80, 12, col(f.def.aura, 3), 0.9, 0.2); fx.sprite(_a, col(f.def.aura, 3), 8, 0.6); lightAt(_a, f.def.aura, 40, 0.8, 20);
+    audio.boom(); camFx.shake(0.6); hud.flash('#' + f.def.aura.getHexString(), 0.5); hitstop(0.1);
+  }
+
+  const mine=createMine(fx,walkable,platformHeightAt,(owner,target,pos)=>{
+    audio.boom();
+    hitstop(.048);
+    camFx.shake(.58);
+    const dir=V2(target.r.anchor.x-pos.x,target.r.anchor.y-pos.z);
+    if(dir.lengthSq()<.001) fwdV(owner,dir);
+    hit(owner,target,{dmg:950,kind:'launch',up:5,kb:4,melee:false,dir:dir.normalize()});
+  });
+  function plant(){
+    if(state.active && !state.over && mine.plant(F[state.p1]))audio.charge(.32);
+  }
+
+  /* ---------- input ---------- */
+  function trySkill(f, i) {
+    if (f.blocking || f.dead || state.over || f.cd[i] > 0) return false;
+    const act = f.act;
+    if (act && !(act.kind === 'basic')) return false;
+    f.cd[i] = f.cdT[i]; f.cdSetIdx = i;
+    startAct(f, SKILLS[f.id][i], 'skill');
+    f.act.skillIdx = i;
+    if (f.human) hud.pop(i);
+    return true;
+  }
+  function trySkillSetCD() { }
+  const keyDown = e => {
+    if (!state.active || e.repeat) return; const p = F[state.p1]; if (!p) return; const k = e.key.toLowerCase();
+    if (k >= '1' && k <= '4') { const i = +k - 1; p.heldKey = p.heldKey || {}; p.held[i] = true; p.tapped = i; }
+    else if (k === 'j' || k === ' ' || k === 'k') { p.wantBasic = 0.35; e.preventDefault(); }
+    else if (k==='m') plant();
+    else if (k === 'f') awaken(p);
+  };
+  const keyUp = e => { if (!state.active) return; const p = F[state.p1]; if (!p) return; const k = e.key.toLowerCase(); if (k >= '1' && k <= '4') p.held[+k - 1] = false; };
+  addEventListener('keydown', keyDown); addEventListener('keyup', keyUp);
+  const padPrev = {};
+  function pollPad(p) {
+    const gp = (navigator.getGamepads ? navigator.getGamepads() : []).find(g => g && g.connected); if (!gp) return;
+    const map = { 2: 0, 3: 1, 1: 2, 5: 3 };
+    for (const [b, i] of Object.entries(map)) { const d = gp.buttons[b] && gp.buttons[b].pressed; if (d && !padPrev[b]) { p.held[i] = true; p.tapped = i; } if (!d && padPrev[b]) p.held[i] = false; padPrev[b] = d; }
+    const a = gp.buttons[0] && gp.buttons[0].pressed; if (a && !padPrev.a) p.wantBasic = 0.35; padPrev.a = a;
+    const w = gp.buttons[4] && gp.buttons[4].pressed; if (w && !padPrev.w) awaken(p); padPrev.w = w;
+  }
+
+  /* ---------- AI ---------- */
+  function aiThink(f, dt) {
+    const o = oppOf(f); const ai = f.ai;
+    if (f.ai.t > 1e8) return null;
+    f.ai.t -= dt; if (f.dead || o.dead || state.over) return null;
+    const d = dist(f, o);
+    const busy = f.act && f.act.kind !== 'basic';
+    const out = { mx: 0, mz: 0 };
+    if (!busy) {
+      // movement: close in, keep some spacing
+      const to = V2(o.r.anchor.x - f.r.anchor.x, o.r.anchor.y - f.r.anchor.y).normalize();
+      const want = f.id === 'garou' ? 2.0 : 1.9;
+      if (d > want + 0.2) { out.mx = to.x; out.mz = to.y; if (ai.strafe) { out.mx += -to.y * ai.strafe * 0.4; out.mz += to.x * ai.strafe * 0.4; } }
+      else if (d < want - 0.6) { out.mx = -to.x * 0.5; out.mz = -to.y * 0.5; }
+    }
+    if (ai.t <= 0) {
+      ai.t = 0.28 + Math.random() * 0.35; ai.strafe = Math.random() < 0.3 ? (Math.random() < 0.5 ? 1 : -1) : 0;
+      if (f.aw >= 100 && f.awT <= 0 && Math.random() < 0.5) awaken(f);
+      const free = !f.act || f.act.kind === 'basic';
+      if (free && !f.stun) {
+        const ready = i => f.cd[i] <= 0;
+        const r = Math.random();
+        if (f.id === 'goku') {
+          if (d > 6 && ready(2) && r < 0.35) trySkill(f, 2);
+          else if (d > 3.5 && ready(0) && r < 0.5) { trySkill(f, 0); ai.hold = 0.6 + Math.random() * 0.6; }
+          else if (d < 3.6 && ready(1) && r < 0.5) trySkill(f, 1);
+          else if (d > 3 && ready(3) && r < 0.2) { trySkill(f, 3); }
+          else if (d < 2.3 && r < 0.75) f.wantBasic = 0.3;
+        } else {
+          if (d < 3 && o.act && o.act.kind !== 'react' && ready(0) && r < 0.45) trySkill(f, 0);
+          else if (d < 4.5 && ready(1) && r < 0.4) trySkill(f, 1);
+          else if (d > 3 && d < 9 && ready(2) && r < 0.35) trySkill(f, 2);
+          else if (d > 4 && ready(3) && r < 0.3) trySkill(f, 3);
+          else if (d < 2.4 && r < 0.75) f.wantBasic = 0.3;
+        }
       }
     }
-    effect(blocked?'guard':'hit',q.pos,damage,!blocked && (options.launch || options.slam || damage>=1000));
-    if (!q.hp) {
-      q.air=q.lift=0;
-      fight.over=true;
-      fight.release();
-      p.action=null;
-      q.down=1;
-      q.action=null;
-    }
+    return out;
   }
-  function impact(p,q,a,last) {
-    const d = distance(p.pos,q.pos);
-    const melee = {melee:true};
-    switch (a.name) {
-      case 'beam': {
-        const dx=q.pos.x-p.pos.x, dz=q.pos.z-p.pos.z;
-        const along=dx*a.aim.x+dz*a.aim.z;
-        const offset=Math.abs(dx*a.aim.z-dz*a.aim.x);
-        const end={x:p.pos.x+a.aim.x*d,z:p.pos.z+a.aim.z*d};
-        effect('beam',p.pos,end,a.charge);
-        if (along>0 && offset<=.42+.16*a.charge) hit(p,q,1800+900*a.charge,2.45,.53);
-        break;
+
+  /* ---------- per-frame ---------- */
+  function step(t, dtReal) {
+    if (!state.active) return;
+    state.t = t;
+    // time scale: hitstop + KO slow-mo
+    const frozen=Math.min(state.hs,dtReal);
+    state.hs-=frozen;
+    let dt=dtReal-frozen;
+    if (dt<=0) { state.delta=0; return; }
+    if (state.slow > 0) { state.slow -= dtReal; dt *= 0.3; }
+    state.delta=dt;
+    for (const id of [state.p1, state.p2]) {
+      const f = F[id], r = f.r, o = oppOf(f);
+      f.dt = dt;
+      // timers
+      f.inv = Math.max(0, f.inv - dt); f.comboT = Math.max(0, f.comboT - dt); if (f.comboT === 0 && !f.act) f.comboIdx = 0; f.wantBasic = Math.max(0, f.wantBasic - dt); f.jugT = Math.max(0, (f.jugT || 0) - dt);
+      const rate = f.awT > 0 ? 1.6 : 1;
+      for (let i = 0; i < 4; i++) if (f.cd[i] > 0) f.cd[i] = Math.max(0, f.cd[i] - dt * rate);
+      if (f.awT > 0) { f.awT -= dt; f.aw = Math.max(0, f.awT / 15 * 100); if (f.awT <= 0) { f.aw = 0; f.awT = 0; } }
+      else if (!f.dead && !state.over) f.aw = Math.min(100, f.aw + dt * 0.45);
+      // inputs
+      let mx = 0, mz = 0;
+      if (f.human) {
+        pollPad(f);
+        const guard=(keys.has('g') || f.touchGuard) && !f.act && !f.dead && !state.over && f.air<.05;
+        setGuard(f,!!guard);
+        if(f.blocking) {
+          f.wantBasic=0;
+          if(!f.anim || f.anim.ending) play(f,'Idle_Shield_Loop',{fade:.08,loop:true});
+        }
+        if (f.tapped !== undefined) { trySkill(f, f.tapped); f.tapped = undefined; }
+        const inp = readInput();
+        // shift-lock: the camera sits behind the fighter looking at the opponent, the fighter always faces the opponent,
+        // the stick strafes / advances / backs off relative to that view
+        { const cx = o.r.anchor.x - r.anchor.x, cz = o.r.anchor.y - r.anchor.y; if (cx * cx + cz * cz > 0.09) camFwd.set(cx, 0, cz).normalize(); }
+        mx = camFwd.x * inp.y - camFwd.z * inp.x; mz = camFwd.z * inp.y + camFwd.x * inp.x;
+      } else {
+        const a = aiThink(f, dt);
+        if (a) { mx = a.mx; mz = a.mz; if (f.ai.hold > 0) { f.held[0] = true; f.ai.hold -= dt; if (f.ai.hold <= 0) f.held[0] = false; } }
       }
-      case 'rush':
-        if (d<1.85) hit(p,q,last?1100:340,last?1.35:0,last?.87:.34,{melee:true,slam:last});
-        break;
-      case 'blink':
-        if (d<1.9) hit(p,q,1320,1.35,.48,melee); break;
-      case 'bomb':
-        effect('bomb',a.center);
-        if (distance(a.center,q.pos)<2.55) hit(p,q,3800,2.4,1,{slam:true,breaks:true});
-        break;
-      case 'chops':
-        if (d<2) hit(p,q,last?960:405,last?1.85:0,last?.65:.23,melee); break;
-      case 'fission':
-        effect('fission',p.pos);
-        if (d<2.15) hit(p,q,2650,2.7,.79,{melee:true,breaks:true}); break;
-      case 'gate':
-        effect('gate',q.pos);
-        if (d<2.1) hit(p,q,1890,.45,.89,{melee:true,slam:true}); break;
-      case 'serious':
-        effect('serious',p.pos,q.pos);
-        hit(p,q,3710,3,1,{breaks:true,slam:true}); break;
-      case 'smash':
-        if (d<1.68) hit(p,q,1120,2.05,.72,{melee:true,launch:true,breaks:true});
-        break;
-      case 'jab':
-        if (d<1.58) {
-          const finisher = a.chain === 2;
-          hit(p,q,490,finisher ? 1.25 : .12,finisher ? .58 : .30,{melee:true,launch:finisher});
-        } else chainWindow = 0;
-        break;
-      case 'combo':
-        if (d<1.72) hit(p,q,last?690:390,last?1.25:0,last?.55:.29,melee); break;
+      // start basic
+      const free = !f.act && !f.dead && !state.over;
+      if (free && f.wantBasic > 0) { f.wantBasic = 0; startAct(f, gBasic, 'basic'); }
+      else if (f.act && f.act.kind === 'basic' && f.wantBasic > 0 && f.wantWin > 0) { /* chain: handled when gen ends */ }
+      if (f.wantWin > 0) f.wantWin -= dt;
+      // movement
+      const canMove = !f.act && !f.dead && !state.over;
+      const mag = Math.min(1, Math.hypot(mx, mz));
+      const speedMax = r.speedMax * (f.blocking?.28:1) * (f.awT > 0 ? 1.2 : 1);
+      if (canMove && mag > 0.05) {
+        r.speed += (mag * speedMax - r.speed) * (1 - Math.exp(-dt * 8));
+        const nx = mx / mag, nz = mz / mag; r.targetYaw = faceTo(r, o.r.anchor.x, o.r.anchor.y);
+        moveBy(f, nx * r.speed * dt, nz * r.speed * dt);
+      } else {
+        r.speed += (0 - r.speed) * (1 - Math.exp(-dt * 10));
+        if (canMove) r.targetYaw = faceTo(r, o.r.anchor.x, o.r.anchor.y);
+      }
+      if (f.act && f.lock) r.targetYaw = faceTo(r, o.r.anchor.x, o.r.anchor.y);
+      if (f.act) r.speed *= Math.exp(-dt * 12);
+      // dash / knockback velocities
+      if (f.dash && f.dash.t > 0) { const before=f.dash.t;
+        f.dash.t=Math.max(0,before-dt);
+        const stride=.14*(outExpo(1-f.dash.t/.14)-outExpo(1-before/.14));
+        moveBy(f,f.dash.v.x*stride,f.dash.v.y*stride); }
+      if (f.kv.lengthSq() > 0.0004) { moveBy(f, f.kv.x * dt, f.kv.y * dt); f.kv.multiplyScalar(Math.exp(-dt * 4.5)); }
+      // vertical
+      if (!f.airManual) {
+        if (f.juggle && (f.jugT > 0 || f.juggleHold)) { f.vy *= Math.exp(-dt * 3); f.vy -= 2.2 * dt; if (f.juggleHold) f.vy = Math.max(f.vy, -0.5); }
+        else f.vy -= 24 * dt;
+        if (f.air > 0 || f.vy > 0) { f.air += f.vy * dt; if (f.air <= 0) { f.air = 0; if (f.vy < 0) f.vy = 0; } }
+      }
+      // action
+      runAct(f, dt);
+      // sustain: awakened aura
+      if (f.awT > 0) {
+        chest(f, _a); const c = f.def.aura;
+        if (Math.random() < 0.8) fx.emit(_a.x + rnd(0.45), groundAt(f) + f.air + 0.1 + Math.random() * 1.9, _a.z + rnd(0.45), rnd(0.3), 1.6 + Math.random(), rnd(0.3), col(c, 2.2), 0.7, 0.16);
+        lightAt(_a, c, 3, 0.1, 6);
+      }
+      // sync to rig
+      r.air = f.air; r.lying = f.lying;
+      updateAnim(f, dt);
     }
+    if (!state.over) mine.update(dt,F[state.p2]);
+    hud.setMine(mine.cooldown);
+    // hud
+    const p = F[state.p1];
+    hud.setHP('p1', p.hp, p.max); hud.setHP('p2', F[state.p2].hp, F[state.p2].max);
+    hud.setAwaken(p.aw / 100, p.awT > 0 ? 'active' : p.aw >= 100 ? 'ready' : 'charging');
+    hud.setCooldowns(p.cd.map((c, i) => ({ rem: c, total: p.cdT[i], hold: i === 0 && p.id === 'goku' && p.act && p.act.skillIdx === 0 ? p.holdPct || 0 : 0 })));
+    fx.update(dt);
   }
-  function advance(p,q,dt) {
-    const a=p.action;
-    if (!a) return;
-    if (a.name==='beam' && fight.holding && a.charge<1) {
-      a.charge=Math.min(1,a.charge+dt/.85);
-      return;
-    }
-    const before = a.t;
-    a.t+=dt;
-    if (a.name==='dash') {
-      const ease = t=>1-(1-Math.min(1,t/.19))**3;
-      walk(p.pos,q.pos,a.dir,1.75*(ease(a.t)-ease(before)),{});
-    }
-    if (a.name==='jab' || a.name==='smash') {
-      const contact = contactTime(a);
-      const step = Math.min(contact,a.t)-Math.min(contact,before);
-      const reach = a.name==='smash' ? .65 : .27;
-      shift(p.pos,direction(p.pos,q.pos),clamp(distance(p.pos,q.pos)-SPACING,reach*step/contact));
-    }
-    const dir=direction(p.pos,q.pos);
-    if (a.name==='beam' && a.t>=.34 && !a.aim) a.aim=dir;
-    if (a.name==='rush' && a.t-dt<.28) {
-      const travel = Math.min(dt,.28-a.t+dt)*11;
-      shift(p.pos,dir,clamp(distance(p.pos,q.pos)-SPACING,travel));
-    }
-    if ((a.name==='blink'||a.name==='gate') && a.t>=.12 && !a.warped) {
-      a.warped=true;
-      effect(a.name,p.pos);
-      // Leave room behind a target backed up against the edge.
-      p.pos.x=q.pos.x+dir.x*1.1;
-      p.pos.z=q.pos.z+dir.z*1.1;
-      constrain(p.pos);
-      if (distance(p.pos,q.pos)<1.06) {
-        q.pos.x=p.pos.x-dir.x*1.1;
-        q.pos.z=p.pos.z-dir.z*1.1;
-      }
-      fight.warp=true;
-      effect(a.name,p.pos);
-    }
-    const timeline=moves[a.name];
-    while (p.action===a && a.t>=timeline[a.next]) {
-      a.next++;
-      impact(p,q,a,a.next===timeline.length);
-    }
-    if (a.t>=a.duration) p.action=null;
+
+  /** after the base pose has been applied for this rig */
+  function overlay(id) {
+    const f = F[id]; if (!f || !state.active) return;
+    const rt = f.r.rt;
+    if (f.prev) rt.apply(f.prev.name, f.prev.t, f.prev.w, { loop: f.prev.loop, skip: f.prev.skip });
+    if (f.anim) rt.apply(f.anim.name, f.anim.t, Math.min(1, f.anim.w), { loop: f.anim.loop, skip: f.anim.skip });
+    if (f.spec && f.specW > 0.005) f.r.pose.apply(f.spec(f.specW), f.specW, true);
   }
-  function tick(dt) {
-    fight.warp=false;
-    if (fight.over) return;
-    fight.dashCD=Math.max(0,fight.dashCD-dt);
-    for (const p of [hero,cpu]) {
-      if (p.air || p.lift) {
-        p.lift-=18*dt;
-        p.air=Math.max(0,p.air+p.lift*dt);
-        if (!p.air) { p.lift=0; effect('land',p.pos); }
-      }
-      p.stun=Math.max(0,p.stun-dt);
-      p.down=Math.max(0,p.down-dt);
-      p.boost=Math.max(0,p.boost-dt);
-      for(let i=0;i<4;i++) p.cd[i]=Math.max(0,p.cd[i]-dt);
-      const decay=Math.exp(-9*dt);
-      shift(p.pos,p.push,1-decay);
-      p.push.x*=decay;
-      p.push.z*=decay;
-    }
-    hero.guard=fight.blocking && !hero.action && !hero.stun;
-    chainWindow = Math.max(0,chainWindow-dt);
-    if (hero.stun || hero.guard) {
-      chainWindow = 0;
-      queuedStrike = false;
-    } else if (!hero.action && (fight.attack || queuedStrike)) beginStrike();
-    cpu.speed=0;
-    if (fight.ai && !cpu.action && !cpu.stun) {
-      delay-=dt;
-      const gap=distance(pos,target);
-      cpu.guard=turn%3===2 && delay>.52;
-      if (!cpu.guard && gap>1.23 && delay<1.25) {
-        cpu.speed=cpu.id==='goku'?1.42:1.85;
-        const step=Math.min(cpu.speed*dt,gap-1.23);
-        cpu.speed=dt ? step/dt : 0;
-        shift(target,direction(target,pos),step);
-        cpu.steps+=step;
-      } else if (delay<=0 && gap<=1.45) {
-        start(cpu,'combo');
-        turn++;
-        delay=1.5;
-      }
-    }
-    advance(hero,cpu,dt);
-    if (!fight.over) advance(cpu,hero,dt);
-    constrain(pos);
-    if (distance(pos,target)<SPACING) {
-      const dir=direction(target,pos);
-      shift(pos,dir,SPACING-distance(pos,target));
-      shift(target,dir,Math.min(0,distance(pos,target)-SPACING));
-    }
+
+  function start(p1, p2) {
+    clearTimeout(state.bannerTimer); mine.reset(); fx.clear(); camFx.frame(0);
+    for(const f of Object.values(F)){f.blocking=f.touchGuard=false;f.tapped=undefined;}
+    for (const id of Object.keys(F)) { const f = F[id]; cancelAct(f, true); Object.assign(f, { hp: f.max, aw: 0, awT: 0, cd: [0, 0, 0, 0], kv: V2(), vy: 0, air: 0, lock: false, lying: false, counter: false, armor: false, airManual: false, juggle: false, juggleHold: false, comboIdx: 0, comboT: 0, wantBasic: 0, held: [false, false, false, false], anim: null, prev: null, spec: null, specW: 0, dead: false, dash: null, ai: { t: 0.8, hold: 0 }, visible: true, inv: 0.1 }); f.r.c.wrap.visible = true; f.r.air = 0; f.r.lying = false; }
+    state.p1 = p1; state.p2 = p2; state.over = false; state.hs = 0; state.slow = 0; state.active = true; state.qaDone = false;
+    F[p1].human = true; F[p1].side = 'p1'; F[p2].human = false; F[p2].side = 'p2';
+    hud.setup({ name: F[p1].info.name }, { name: F[p2].info.name }, F[p1].skills);
+    hud.setHP('p1', F[p1].max, F[p1].max, true); hud.setHP('p2', F[p2].max, F[p2].max, true);
+    hud.show(true); hud.clearBanner();
   }
-  return fight;
+  function stop() { clearTimeout(state.bannerTimer); mine.reset(); camFx.frame(0); state.active = false; for (const id of Object.keys(F)) { cancelAct(F[id], true); F[id].anim = F[id].prev = null; F[id].spec = null; F[id].r.air = 0; F[id].r.lying = false; F[id].r.c.wrap.visible = true; } fx.clear(); hud.show(false); }
+
+  /* QA hooks: ?cast=<slot 1-4> (P1)  ?cast2=<slot> (P2)  ?hold=<seconds> keeps the key down */
+  function qa(Q) {
+    if (state.qaDone || !state.active) return; state.qaDone = true;
+    const c1 = +Q.get('cast'), c2 = +Q.get('cast2'), hold = parseFloat(Q.get('hold') || '0');
+    if (c1) { const f = F[state.p1]; trySkill(f, c1 - 1); if (hold > 0) { f.held[c1 - 1] = true; setTimeout(() => { }, 0); f.qaHold = hold; } else f.held[c1 - 1] = false; }
+    if (c2) { const f = F[state.p2]; f.ai.t = 1e9; trySkill(f, c2 - 1); f.held[c2 - 1] = false; }
+    if (Q.has('basic')) F[state.p1].wantBasic = 0.3;
+    if (Q.has('freeze2')) F[state.p2].ai.t = 1e9;
+  }
+  // QA: simulated key-hold release
+  const baseStep = step;
+
+  return {
+    step(t, dt) { if (state.active && state.qaPending) { } baseStep(t, dt); const p = F[state.p1]; if (p && p.qaHold !== undefined) { p.qaHold -= dt; if (p.qaHold <= 0) { p.held.fill(false); p.qaHold = undefined; } } },
+    plant, overlay, start, stop, qa, awaken: () => awaken(F[state.p1]), F, state, hit,
+    guard(on){const p=F[state.p1];if(p && state.active)p.touchGuard=on;},
+    skillDown(i) { const p = F[state.p1]; if (!p || !state.active) return; p.held[i] = true; p.tapped = i; },
+    skillUp(i) { const p = F[state.p1]; if (p) p.held[i] = false; },
+    basic() { const p = F[state.p1]; if (p) p.wantBasic = 0.35; },
+    get active() { return state.active; },
+  };
 }

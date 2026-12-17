@@ -27,6 +27,7 @@ const CSS = `
 #ui .select{position:absolute;inset:0;transition:opacity .45s,transform .45s}
 #ui.versus .select,#ui.versus .shade{opacity:0;pointer-events:none}
 #ui.versus .select{transform:scale(1.03)}
+#ui #vsl,#ui #vsr{display:none!important}
 
 /* P label + team */
 .plabel{position:absolute;left:clamp(18px,4vw,64px);top:clamp(10px,3.5vh,40px)}
@@ -106,13 +107,13 @@ const CSS = `
 /* versus plates */
 .vs{position:absolute;inset:0;opacity:0;transition:opacity .8s .5s;pointer-events:none}
 #ui.versus .vs{opacity:1}
-.plate{display:flex;flex-direction:column;gap:2px;min-width:0;padding:1dvh 3dvw;
+.plate{position:absolute;bottom:clamp(26px,6vh,64px);display:flex;flex-direction:column;gap:2px;min-width:clamp(150px,18vw,260px);padding:10px 22px 12px;
   background:linear-gradient(90deg,rgba(4,14,22,.82),rgba(4,14,22,.25));border-top:2px solid var(--c)}
-.plate.l{clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,0 100%)}
-.plate.r{text-align:right;align-items:flex-end;background:linear-gradient(270deg,rgba(4,14,22,.82),rgba(4,14,22,.25));clip-path:polygon(16px 0,100% 0,100% 100%,0 100%)}
+.plate.l{left:clamp(14px,4vw,64px);clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,0 100%)}
+.plate.r{right:clamp(14px,4vw,64px);text-align:right;align-items:flex-end;background:linear-gradient(270deg,rgba(4,14,22,.82),rgba(4,14,22,.25));clip-path:polygon(16px 0,100% 0,100% 100%,0 100%)}
 .plate em{font-style:normal;font-size:12px;font-weight:700;letter-spacing:.3em;color:var(--c)}
-.plate b{font:600 clamp(14px,3dvh,26px)/1.1 'Rajdhani',sans-serif;letter-spacing:.06em}
-.plate span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.plate b{font:600 clamp(20px,3vh,30px)/1.1 'Rajdhani';letter-spacing:.06em}
+.plate span{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim)}
 .vsback{position:absolute;left:50%;transform:translateX(-50%);bottom:clamp(10px,2.4vh,22px);font-size:12px;letter-spacing:.2em;color:var(--dim);pointer-events:auto;cursor:pointer;background:none;border:0;font-family:inherit;text-transform:uppercase}
 .vsback:hover{color:var(--ink)}
 
@@ -122,7 +123,7 @@ const CSS = `
 .wipe.out{transform:translateX(115%) skewX(-14deg)}
 .wipe.snap{transition:none}
 
-@media (max-width:820px){
+@media (max-width:820px) and (orientation:portrait){
   .team{display:none}
   .panel{top:auto;right:10px;left:10px;width:auto;bottom:calc(clamp(96px,17vh,142px) + clamp(52px,9vh,84px) + 30px);transform-origin:bottom}
   .panel .ab:nth-child(n+6),.panel .hide-s{display:none}
@@ -130,36 +131,31 @@ const CSS = `
   .tname{display:none}
   .prompts{gap:14px;font-size:13px}
 }
-#ui{width:100dvw;height:100dvh}
-#ui .select,.vs{inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-#ui.versus .select,#ui:not(.versus) .vs{visibility:hidden}
-.vs{display:grid;grid-template-columns:1fr 1fr;gap:5dvw;align-items:start;padding:3dvh 4dvw}
-.plate i{height:clamp(4px,1dvh,9px);width:100%;background:linear-gradient(90deg,var(--c),#fff);transform:skew(-20deg)}
-.plate.r i{background:linear-gradient(90deg,#fff,var(--c))}
-.vsback{min-height:44px;color:white;background:#05111aca;padding:0 12px;letter-spacing:.08em}
-.stick{display:none;position:absolute;bottom:5dvh;left:5dvw;width:min(30dvh,26dvw,150px);aspect-ratio:1;
-  border:2px solid #91eaff88;background:#04152388;border-radius:50%;place-items:center;pointer-events:auto;touch-action:none;user-select:none}
-.stick i{width:38%;aspect-ratio:1;border-radius:50%;background:#8aeaffbb;box-shadow:0 0 14px #5fe3ff88}
-@media(any-pointer:coarse){.stick{display:grid}}
-@media(orientation:landscape) and (max-height:760px){
-  .team,.tname,.panel .hide-s,.prompts small,.lv{display:none}
-  .panel{top:3%;right:2%;left:auto;bottom:auto;width:min(32%,300px);max-height:58%;overflow:auto;pointer-events:auto}
-  .panel .head,.panel .stat,.panel .ab{padding:1dvh 1.3dvw}
-  .panel .nm{font-size:clamp(16px,4dvh,24px)}
-  .panel .ep,.stat{font-size:10px;letter-spacing:.04em}
-  .stat{gap:3px}.stat b{font-size:13px}
-  .plabel{top:4%;left:3%}.plabel b{font-size:12dvh}.plabel i{font-size:11px;letter-spacing:.06em}
-  .strip{height:21%;bottom:max(44px,12%)}
-  .prompts{bottom:0;height:max(44px,12%);gap:2dvw;font-size:clamp(11px,2dvw,15px)}
-  .prompts button{gap:4px}
-  .plate{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:1dvw}
-  .plate i{grid-column:1/-1}.plate.r em{order:2}.plate.r b{order:1}.plate.r i{order:3}
+@media (max-height:620px) and (orientation:landscape){
+  .team,.tname,.plabel i{display:none}
+  .plabel{left:max(12px,env(safe-area-inset-left));top:6px}
+  .plabel b{font-size:40px;-webkit-text-stroke-width:1.5px}
+  .panel{top:6px;right:max(10px,env(safe-area-inset-right));width:clamp(250px,36vw,320px)}
+  .panel .head{padding:6px 12px 4px}.panel .nm{font-size:20px}.panel .ep{font-size:10px}
+  .lv{margin-top:3px;font-size:12px}.lv b{font-size:14px}
+  .stat{padding:4px 10px;font-size:11px}.stat b{font-size:16px}
+  .sec{padding:3px 12px;font-size:10px}
+  .ab{padding:3px 12px;font-size:13px}
+  .panel .ab:nth-child(n+6),.panel .hide-s,.panel .res{display:none}
+  .strip{bottom:34px;height:clamp(64px,24vh,92px)}
+  .prompts{bottom:6px;font-size:11px;gap:16px}.prompts small{display:none}
+  .btn{width:16px;height:16px;font-size:10px}
+  .plate{bottom:10px;min-width:130px;padding:6px 16px 8px}.plate b{font-size:18px}
+  .vsback{display:none}
 }
-@media(orientation:landscape) and (max-height:460px){
-  .panel .sec,.panel .ab{display:none}
-  .row2{grid-template-columns:1fr}
-  .vsback{font-size:10px;bottom:1%}
-}
+.joy{display:none;position:absolute;left:max(28px,env(safe-area-inset-left));bottom:28px;width:128px;height:128px;border-radius:50%;
+  background:rgba(8,24,36,.35);border:1.5px solid rgba(95,227,255,.4);pointer-events:auto;touch-action:none}
+.joy i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;background:rgba(95,227,255,.4);border:1.5px solid var(--cy)}
+.hint{position:absolute;left:50%;transform:translateX(-50%);bottom:clamp(30px,5.2vh,46px);font-size:12px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase;white-space:nowrap}
+@media (max-width:1180px){.hint{display:none}}
+@media (pointer:coarse){#ui.versus .joy{display:block}.hint{display:none}.vsback{bottom:auto;top:10px}}
+@media (orientation:portrait){.joy{bottom:calc(14dvw + 80px);left:5dvw}}
+@media (orientation:landscape) and (max-width:640px){.joy{width:20dvw;height:20dvw;left:3dvw}}
 @media (prefers-reduced-motion:reduce){#ui *,.wipe{transition-duration:.01s!important;animation-duration:.01s!important}}
 `;
 
@@ -188,9 +184,10 @@ export function createUI({ portraits }) {
       </div>
     </div>
     <div class="vs">
-      <div class="plate l" id="vsl" style="--c:var(--p1)"><em>P1</em><b></b><span></span><i></i></div>
-      <div class="plate r" id="vsr" style="--c:var(--p2)"><em>P2</em><b></b><span></span><i></i></div>
-      <div class="stick" id="stick"><i></i></div>
+      <div class="plate l" id="vsl" style="--c:var(--p1)"><em>P1</em><b></b><span></span></div>
+      <div class="plate r" id="vsr" style="--c:var(--p2)"><em>P2</em><b></b><span></span></div>
+      <div class="hint">WASD move (shift-lock) · 1-4 skills · J attack · F awaken · Esc menu</div>
+      <div class="joy" id="joy"><i id="joyk"></i></div>
       <button class="vsback" id="vsback">Esc · Character select</button>
     </div>`;
   document.body.appendChild(root);
@@ -217,7 +214,7 @@ export function createUI({ portraits }) {
         <div class="lv">Lvl <b>${c.level}</b><span class="xp"><i></i></span>Next</div></div>
       <div class="row2"><div class="stat">Health<b data-n="${c.health}">0</b></div><div class="stat">ATK<b data-n="${c.atk}">0</b></div></div>
       <div class="sec">Abilities</div>
-      ${c.abilities.map(([b, n], i) => `<div class="ab" style="animation-delay:${.08 + i * .07}s"><span class="kc">${b}</span><span>${n}</span><small style="margin-left:auto">${c.cooldowns[i]}s</small></div>`).join('')}
+      ${c.abilities.map(([b, n], i) => `<div class="ab" style="animation-delay:${.08 + i * .07}s"><span class="kc">RT</span>+<span class="btn ${b}">${b}</span><span>${n}</span></div>`).join('')}
       <div class="sec hide-s">Physical resistances</div>
       <div class="res hide-s" style="--n:3">${c.resist.map((v, i) => `<div style="--v:${Math.min(100, (v - 60) * 1.4)}">${icon(resI[i])}${v}</div>`).join('')}</div>
       <div class="sec hide-s">Elemental types</div>
@@ -271,6 +268,15 @@ export function createUI({ portraits }) {
     if (S.hover === t.dataset.id) confirm(); else setHover(t.dataset.id);
   }); });
   $('#vsback').addEventListener('click', back);
+  { const j = $('#joy'), k = $('#joyk'); let id = null;
+    const set = (e) => { const r = j.getBoundingClientRect(), R = r.width / 2;
+      let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R); const d = Math.hypot(dx, dy) || 1, m = Math.min(d, R) / d;
+      dx *= m; dy *= m; k.style.transform = `translate(${dx}px,${dy}px)`; window.__joy = { x: dx / R, y: -dy / R }; };
+    const end = () => { id = null; k.style.transform = ''; window.__joy = { x: 0, y: 0 }; };
+    j.addEventListener('pointerdown', e => { if(id!==null)return; id = e.pointerId; j.setPointerCapture(id); set(e); });
+    j.addEventListener('pointermove', e => { if (e.pointerId === id) set(e); });
+    for(const k of ['pointerup','pointercancel','lostpointercapture']) j.addEventListener(k,e=>{if(e.pointerId===id)end();});
+    addEventListener('blur',end); addEventListener('resize',end); }
   addEventListener('keydown', e => {
     if (e.repeat && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const k = e.key;
@@ -290,8 +296,8 @@ export function createUI({ portraits }) {
     mode(m) { S.mode = m; root.classList.toggle('versus', m === 'versus'); if (m === 'select') setTimeout(centerRail, 30); },
     showVersus(p1, p2) {
       const a = byId(p1), b = byId(p2);
-      $('#vsl b').textContent = a.name; $('#vsl span').textContent = a.health.toLocaleString('en-US') + ' HP';
-      $('#vsr b').textContent = b.name; $('#vsr span').textContent = b.health.toLocaleString('en-US') + ' HP';
+      $('#vsl b').textContent = a.name; $('#vsl span').textContent = a.epithet;
+      $('#vsr b').textContent = b.name; $('#vsr span').textContent = b.epithet;
     },
     /** slash-wipe transition; `mid` runs while the screen is fully covered */
     wipe(mid) {
