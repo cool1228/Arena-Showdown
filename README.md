@@ -27,9 +27,24 @@ A guard covers the front and slows movement. Rear strikes, slams, Nuclear Fissio
 | 3 | Instant Transmission | Hyperspace Gate |
 | 4 | Spirit Bomb | Mode: Serious Punch |
 
+## Hatsune Miku
+
+Miku has 12,160 HP (80% of Goku’s). Double-tap a movement direction or flick the joystick twice to glide. Cancel any basic strike into a special. Queue up to three more specials in any order while the first plays. Try **1 → 2 → 3 → 4** to close from range, carry the target, launch and bounce for five BPM.
+
+| Slot | Move | Cooldown | Effect |
+| --- | --- | --- | --- |
+| 1 | Melody Pulse | 3 s | Stuns on contact. Splits into three at five BPM and becomes a piercing arena beam in Encore. |
+| 2 | Encore Baton Rush | 4 s | Advances with a spinning staff, draws in the target and earns two BPM. |
+| 3 | High-Note Vortex | 4 s | Carries the opponent upward through four hits and launches them. |
+| 4 | Beat Drop Slam | 5 s | Bounces grounded opponents and earns a BPM even against guard. |
+
+Each connecting special earns one BPM unless specified otherwise. Each stack adds 5% attack speed, reach and damage. Ten stacks trigger eight seconds of Encore Overdrive with no cooldowns or chain limit. The meter resets when Encore expires. A hard knockdown or guard break removes three stacks and ends Encore early. The regular Awakening meter is independent.
+
+The supplied character is in `assets/miku.glb`. The separate `assets/encore-staff.glb` uses metres, extends from −0.8 to +0.8 along Y and spins about its origin. Regenerate it with `node tools/staff.mjs` after installing dependencies. The GLB contains the weapon geometry and materials. The ribbon, equalizer and notes run in `src/music.js`. The grip, expressions and spring motion run in `src/mikuRig.js`. Special timing and BPM live in `src/idol.js`.
+
 ## Build and check
 
-Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py`. The test uses the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. It does not benchmark frame rate.
+Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py` and `python3 test/miku.py`. The test uses the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. It does not benchmark frame rate.
 
 ## Reuse the effects
 

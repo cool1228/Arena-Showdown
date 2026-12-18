@@ -1,3 +1,5 @@
+import {prepareIdol,createPerformer} from './mikuRig.js';
+import {createMusic} from './music.js';
 /*  ARENA SHOWDOWN – premium presentation of the supplied arena + two fighters (idle only).
     Rendering: PBR + lava-baked IBL, PCF shadows, GTAO, depth of field, bloom, split-tone grade, SMAA.
     QA URL flags (invisible to normal use):  ?shot  deterministic frame · ?t=sec · ?cam=x,y,z,tx,ty,tz[,fov] · ?dpr=n · ?debug  */
@@ -60,7 +62,7 @@ const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerH
    ────────────────────────────────────────────────────────────── */
 const manager = new THREE.LoadingManager();
 const progress = {};
-const setProgress = (k, f) => { progress[k] = f; const v = Object.values(progress); barFill.style.width = (100 * v.reduce((a, b) => a + b, 0) / 3) + '%'; };
+const setProgress = (k, f) => { progress[k] = f; const v = Object.values(progress); barFill.style.width = (100 * v.reduce((a, b) => a + b, 0) / 5) + '%'; };
 const loader = new GLTFLoader(manager);
 const load = (key, url) => {
   if (window.__ASSETS_B64) {                          // hosted preview serves the models as base64 text
@@ -74,10 +76,12 @@ const load = (key, url) => {
 };
 
 const loadJSON = url => fetch(window.__ASSETS_B64 ? url + '.txt' : url).then(r => r.json());
-const [animData, arenaGLTF, gokuGLTF, garouGLTF] = await Promise.all([
+const [animData, arenaGLTF, gokuGLTF, idolGLTF, staffGLTF, garouGLTF] = await Promise.all([
   loadJSON('./assets/anims.json'),
   load('arena', './assets/arena.glb'),
   load('goku', './assets/goku.glb'),
+  load('miku','./assets/miku.glb'),
+  load('staff','./assets/encore-staff.glb'),
   load('garou', './assets/garou.glb'),
 ]);
 
@@ -193,6 +197,7 @@ function placeCharacter(model, { height, x, dir, measure, turn = 0 }) {
   const s = height / (raw.max.y - raw.min.y);
   wrap.scale.setScalar(s);
   const bones = boneMap(model);
+  if(model===idolGLTF.scene)model.traverse(n=>{if(n.isBone)bones[n.name]=n;});
   wrap.updateMatrixWorld(true);
   const f = facingOf(bones);
   wrap.rotation.y = Math.atan2(dir.x, dir.z) - Math.atan2(f.x, f.z) + turn;
@@ -330,6 +335,15 @@ garouIdle.apply(garouSpec(0));
 /* ──────────────────────────────────────────────────────────────
    LOCOMOTION  – anchor + yaw rigs, procedural walk (Goku) and hover-glide (Garou)
    ────────────────────────────────────────────────────────────── */
+const miku=idolGLTF.scene, staff=staffGLTF.scene;
+scene.add(staff);
+const cloth=prepareIdol(miku);
+const idolBind={};
+miku.traverse(o=>{if(o.isBone)idolBind[o.uuid]=o.quaternion.clone();});
+prepSkinned(miku,m=>{m.toneMapped=false;});
+const mikuC=placeCharacter(miku,{height:1.61,x:0,dir:new THREE.Vector3(0,0,1)});
+groundFeet(mikuC,()=>preciseBox(miku).min.y);
+const idolPose=new ProceduralIdle(mikuC.bones,new THREE.Vector3(0,0,1));
 const gokuPose = new ProceduralIdle(gokuC.bones, new THREE.Vector3(1, 0, 0), b => gokuBind[b.uuid]);
 const FEET = ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'];
 const _v = new THREE.Vector3();
@@ -352,13 +366,14 @@ function makeRig(id, c, pose, speedMax) {
     home: new THREE.Vector2(hips.x, hips.z),
   };
 }
-const rigs = { goku: makeRig('goku', gokuC, gokuPose, 2.9), garou: makeRig('garou', garouC, garouIdle, 4.1) };
+const rigs = { miku:makeRig('miku',mikuC,idolPose,5.3),goku: makeRig('goku', gokuC, gokuPose, 2.9), garou: makeRig('garou', garouC, garouIdle, 4.1) };
 const garouBind = {}; for (const k of POSE_BONES) if (garouC.bones[k]) garouBind[garouC.bones[k].uuid] = garouIdle.rest[k];
+rigs.miku.rt=new Retargeter(animData,mikuC,b=>idolBind[b.uuid],rigs.miku.native);
 rigs.goku.rt = new Retargeter(animData, gokuC, b => gokuBind[b.uuid], rigs.goku.native);
 rigs.garou.rt = new Retargeter(animData, garouC, b => garouBind[b.uuid], rigs.garou.native);
 window.__trace = Q.has("trace");
 const QA_CLIP = Q.get('clip'), QA_CT = parseFloat(Q.get('ct') ?? '0.3');
-const HOMES = { goku: new THREE.Vector2(-FIGHT_HALF_GAP, 0), garou: new THREE.Vector2(FIGHT_HALF_GAP, 0) };
+const HOMES = { miku:new THREE.Vector2(0,0),goku: new THREE.Vector2(-FIGHT_HALF_GAP, 0), garou: new THREE.Vector2(FIGHT_HALF_GAP, 0) };
 
 function applyRig(r) {
   const w = r.c.wrap, rot = r.yaw - r.native;
@@ -453,7 +468,7 @@ function stepRigs(t, dt) {
 
   if (!play) {
     // select screen: the highlighted fighter turns to face the camera
-    for (const id of ['goku', 'garou']) {
+    for (const id of Object.keys(rigs)) {
       const r = rigs[id]; r.speed = 0;
       if (id === game.hover) { const cp = selectShot(id, t).pos; r.targetYaw = faceTo(r, cp.x, cp.z); }
       else r.targetYaw = faceTo(r, 0, 0);
@@ -466,8 +481,10 @@ function stepRigs(t, dt) {
     t=combat.state.poseTime;
   }
 
-  for (const id of ['goku', 'garou']) {
+  for (const id of Object.keys(rigs)) {
     const r = rigs[id], c = r.c;
+    if (!play) c.wrap.visible=id===game.hover;
+    if (play && id!==game.p1 && id!==game.p2) continue;
     r.yaw += wrapAngle(r.targetYaw - r.yaw) * (1 - Math.exp(-dt * (r.speed > 0.2 ? 11 : 6)));
     r.moveW += ((r.speed > 0.15 ? 1 : 0) - r.moveW) * (1 - Math.exp(-dt * 9));
     r.phase += dt * (r.speed / (id === 'goku' ? 1.55 : 2.4)) * Math.PI * 2;     // stride length ≈ 1.55 m per full cycle
@@ -475,7 +492,15 @@ function stepRigs(t, dt) {
     r.pose.setFacing(r.yaw);
     const k = Math.min(1, r.speed / r.speedMax);
     const ground = platformHeightAt(r.anchor.x, r.anchor.y);
-    if (id === 'goku') {
+    if (id==='miku') {
+      const fighter=play?combat.F.miku:null;
+      performer.pose(t,dt,fighter);
+      if(play)combat.overlay(id);
+      c.wrap.updateMatrixWorld(true);
+      c.wrap.position.y+=ground+r.sole-footMin(c)+(r.air||0);
+      if(play && r.lying){c.wrap.updateMatrixWorld(true);c.wrap.position.y+=ground+.1-bodyMin(c);}
+      performer.finish(t,dt,fighter,ground);
+    } else if (id === 'goku') {
       gokuMixer.setTime(t);
       if (r.moveW > 0.002) { const wd = r.rt.dur('Walk_Loop'); r.rt.apply('Walk_Loop', ((r.phase / (Math.PI * 2)) % 1 + 1) % 1 * wd, r.moveW, { loop: true, hips: false }); }
       if (play) combat.overlay(id);
@@ -497,7 +522,7 @@ function stepRigs(t, dt) {
 /* ──────────────────────────────────────────────────────────────
    ENVIRONMENT – the lava crater itself becomes the reflection probe
    ────────────────────────────────────────────────────────────── */
-gokuC.wrap.visible = false; garouC.wrap.visible = false;
+staff.visible=mikuC.wrap.visible=gokuC.wrap.visible=garouC.wrap.visible=false;
 {
   // temporary soft-box cards so the characters pick up crisp studio-style speculars
   const cards = new THREE.Group();
@@ -667,14 +692,22 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(W(), H()), 0.48, 0.29, 1.16)
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
+const ripple=new THREE.Vector3(.5,.5,-10);
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: timeU, uRes: { value: new THREE.Vector2(W() * PR, H() * PR) } },
+  uniforms: { bass:{value:ripple},tDiffuse: { value: null }, uTime: timeU, uRes: { value: new THREE.Vector2(W() * PR, H() * PR) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; varying vec2 vUv;
+    uniform vec3 bass;uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; varying vec2 vUv;
     float luma(vec3 c){ return dot(c, vec3(0.2126,0.7152,0.0722)); }
     void main(){
       vec2 uv = vUv; vec2 d = uv - 0.5; float r2 = dot(d,d);
+      float elapsed=uTime-bass.z;
+      vec2 delta=uv-bass.xy;
+      float radius=length(delta*vec2(uRes.x/uRes.y,1.));
+      if(elapsed>=0. && elapsed<.32){
+        float ridge=(radius-elapsed*2.1)*42.;
+        uv+=delta*.067*exp(-ridge*ridge)*(1.-elapsed/.32);
+      }
       vec2 off = d * r2 * 0.010;                                   // faint lens fringing toward the edges
       vec3 c = vec3( texture2D(tDiffuse, uv+off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv-off).b );
       // split-tone: cool violet-teal shadows, warm highlights
@@ -691,7 +724,10 @@ const GradeShader = {
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
-composer.addPass(new ShaderPass(GradeShader));
+const grade=new ShaderPass(GradeShader);
+grade.uniforms.bass.value=ripple;
+grade.uniforms.uTime=timeU;
+composer.addPass(grade);
 composer.addPass(new SMAAPass(W() * PR, H() * PR));
 
 /* ──────────────────────────────────────────────────────────────
@@ -713,7 +749,7 @@ function playShot(t) {
   _tgt.fov = narrow ? 64 : 50; return _tgt;
 }
 /** Character-select portrait: the highlighted fighter turns to face this camera. */
-const SEL_SHOT = { goku: { lookY: 1.18, off: [0.9, 3.6], fov: 30 }, garou: { lookY: 1.28, off: [1.0, 3.9], fov: 30 } };
+const SEL_SHOT = { miku:{lookY:1.04,off:[0,3.48],fov:32},goku: { lookY: 1.18, off: [0.9, 3.6], fov: 30 }, garou: { lookY: 1.28, off: [1.0, 3.9], fov: 30 } };
 function selectShot(id, t) {
   const cfg = SEL_SHOT[id], home = HOMES[id], fwd = id === 'goku' ? 1 : -1;
   const narrow = W() / H() < 1.2, sw = SHOT ? 0 : 1;
@@ -742,6 +778,7 @@ function updateCamera(t, dt) {
   const sh = reduced.matches ? 0 : camFx.s*.29;
   const phase=camFx.age;
   _tgt.pos.set(Math.sin(phase*121)*sh, Math.cos(phase*93)*sh*.7, Math.sin(phase*73)*sh*.4);
+  if(!reduced.matches)_tgt.pos.addScaledVector(camFx.push,Math.sin(phase*72));
   camera.fov = camState.fov + (reduced.matches?0:camFx.f); camera.updateProjectionMatrix();
   camera.position.copy(camState.pos).add(_tgt.pos); camera.lookAt(camState.look);
   fx.setCamera(camera, renderer.domElement.height);
@@ -756,7 +793,7 @@ if (Q.has('cam')) { const v = Q.get('cam').split(',').map(Number); window.__free
    GAME FLOW  – P1 select → P2 select → versus presentation
    ────────────────────────────────────────────────────────────── */
 const game = { stage: Q.get('screen') === 'select' || (!SHOT) ? 'select' : 'versus', player: 1, hover: Q.get('hover') || 'goku', p1: null, p2: null };
-const fighters = { goku: gokuC, garou: garouC };
+const fighters = { miku:mikuC,goku: gokuC, garou: garouC };
 
 /** Reset both fighters for a match: P1 near the camera side, P2 across the platform, facing each other. */
 function startPlay() {
@@ -766,13 +803,15 @@ function startPlay() {
   for (const r of [a, b]) { r.speed = 0; r.moveW = 0; r.lift = 0; r.phase = 0; }
   camFwd.set(0, 0, -1);
   gtao.enabled=bokeh.enabled=false;
+  fx.music.reset();
+  staff.visible=[game.p1,game.p2].includes('miku');
   combat.start(game.p1, game.p2);
   camState.snap = 'versus';
 }
 function goHome() {
   gtao.enabled=bokeh.enabled=true;
-  combat.stop();
-  for (const id of ['goku', 'garou']) { const r = rigs[id]; r.anchor.copy(HOMES[id]); r.speed = 0; r.moveW = 0; r.lift = 0; r.yaw = r.targetYaw = faceTo(r, 0, 0); }
+  combat.stop();fx.music.reset();
+  for (const id of Object.keys(rigs)) { const r = rigs[id]; r.anchor.copy(HOMES[id]); r.speed = 0; r.moveW = 0; r.lift = 0; r.yaw = r.targetYaw = faceTo(r, 0, 0); }
 }
 
 /** Renders a head-and-shoulders thumbnail of each model on a neutral backdrop (used for roster tiles). */
@@ -784,8 +823,9 @@ function makePortraits() {
   scene.fog = null; scene.background = new THREE.Color(0x163341);
   renderer.setPixelRatio(1); renderer.setSize(240, 300, false);
   const cam = new THREE.PerspectiveCamera(22, 240 / 300, 0.05, 40);
-  for (const id of ['goku', 'garou']) {
+  for (const id of Object.keys(rigs)) {
     for (const k in fighters) fighters[k].wrap.visible = k === id;
+    staff.visible=false;
     const c = fighters[id];
     const head = new THREE.Vector3(); c.bones.Head.getWorldPosition(head);
     head.y += id === 'garou' ? 0.12 : 0.1;
@@ -804,7 +844,9 @@ function makePortraits() {
 }
 const fx = createFX(scene, timeU);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-const camFx = { age:0, drag: 0, s: 0, f: 0, side: 0, sideT: 0, back: 0, backT: 0, shake(a) { if(a>this.s*1.3)this.age=0; this.s=Math.max(this.s,a); }, fov(d) { this.f = d; }, frame(side, back = 0) { this.sideT = side; this.backT = back; } };
+fx.music=createMusic(scene,fx,timeU,miku,camera,ripple);
+const performer=createPerformer(rigs.miku,staff,cloth,fx);
+const camFx = { push:new THREE.Vector3(), age:0, drag: 0, s: 0, f: 0, side: 0, sideT: 0, back: 0, backT: 0, shake(a) { if(a>this.s*1.3)this.age=0; this.s=Math.max(this.s,a); }, fov(d) { this.f = d; }, frame(side, back = 0) { this.sideT = side; this.backT = back; } };
 const _proj = new THREE.Vector3();
 const project = p => { _proj.copy(p).project(camera); return { x: (_proj.x * 0.5 + 0.5) * W(), y: (-_proj.y * 0.5 + 0.5) * H() }; };
 let combat;
@@ -844,10 +886,10 @@ ui.onBack = () => {
   if (game.player === 2) { const was = game.p1; game.p1 = null; game.player = 1; ui.setPlayer(1, null); ui.setHover(was); game.hover = was; }
 };
 ui.onVersusBack = () => {
-  ui.wipe(() => { goHome(); ui.mode('select'); game.stage = 'select'; game.player = 2; game.p2 = null; game.hover = otherOf(game.p1); ui.setPlayer(2, game.p1); ui.setHover(game.hover, true); camState.snap = 'select'; });
+  ui.wipe(() => { goHome(); ui.mode('select'); game.stage = 'select'; game.player = 2; game.hover = game.p2; game.p2 = null; ui.setPlayer(2, game.p1); ui.setHover(game.hover, true); camState.snap = 'select'; });
 };
 ui.setPlayer(1, null);
-if (game.stage === 'versus') { game.p1 = Q.get('p1') || 'goku'; game.p2 = otherOf(game.p1); startPlay(); ui.showVersus(game.p1, game.p2); ui.mode('versus'); }
+if (game.stage === 'versus') { game.p1 = Q.get('p1') || 'goku'; game.p2 = Q.get('p2') || otherOf(game.p1); startPlay(); ui.showVersus(game.p1, game.p2); ui.mode('versus'); }
 ui.show();
 
 const clock = new THREE.Clock();
@@ -855,7 +897,7 @@ let revealT = 0, ready = false;
 function update(t, dt) {
   timeU.value = t;
   camFx.side += (camFx.sideT - camFx.side) * (1 - Math.exp(-dt * 4)); camFx.back += (camFx.backT - camFx.back) * (1 - Math.exp(-dt * 4));
-  camFx.age+=dt; camFx.s *= Math.exp(-dt * 12); camFx.f *= Math.exp(-dt * 5);
+  camFx.push.multiplyScalar(Math.exp(-dt*14));camFx.age+=dt; camFx.s *= Math.exp(-dt * 12); camFx.f *= Math.exp(-dt * 5);
   if (SHOT && combat.active) combat.qa(Q);
   stepRigs(t, dt);
   lavaLights.forEach(l => { const s = l.userData.seed; l.intensity = LAVA_I * (1 + 0.18 * Math.sin(t * 1.3 + s) + 0.10 * Math.sin(t * 3.1 + s * 2.3) + 0.05 * Math.sin(t * 7.7 + s * 5.1)); });
@@ -899,5 +941,5 @@ function onResize() {
 window.addEventListener('resize', onResize);
 embers.material.uniforms.uPx.value = PR * H();
 if (SHOT || Q.has('debug')) window.__render = () => { composer.render(); };
-if (SHOT || Q.has('debug')) window.__debug = { update, updateCamera, game, startPlay, combat, fx, rigs, garouIdle2: garouIdle, THREE, gokuMixer, gokuDur, garouSpec, garouIdle, key, composer, renderer, scene, camera, goku: gokuC, garou: garouC, arenaMeshes, garouMats, platformHeightAt };
+if (SHOT || Q.has('debug')) window.__debug = { mikuC,staff,update, updateCamera, game, startPlay, combat, fx, rigs, garouIdle2: garouIdle, THREE, gokuMixer, gokuDur, garouSpec, garouIdle, key, composer, renderer, scene, camera, goku: gokuC, garou: garouC, arenaMeshes, garouMats, platformHeightAt };
 frame();

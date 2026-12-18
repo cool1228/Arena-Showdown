@@ -67,7 +67,7 @@ void main(){
     rgb*=1.45;
   }else if(mode==2){
     float heat=smoothstep(st.y*.93,st.y*.93+.16,n+.18-st.y*.32);
-    rgb=mix(tint*1.6,vec3(3.,1.35,.18),heat)*(1.-st.y);
+    rgb=mix(tint*1.6,tint.b>tint.r?vec3(2.8,3.,3.):vec3(3.,1.35,.18),heat)*(1.-st.y);
     mask=heat*smoothstep(0.,.12,st.y);
   }else if(mode==3){
     float rim=pow(1.-side,4.)+pow(abs(st.y*2.-1.),7.);

@@ -126,7 +126,7 @@ const CSS = `
 @media (max-width:820px) and (orientation:portrait){
   .team{display:none}
   .panel{top:auto;right:10px;left:10px;width:auto;bottom:calc(clamp(96px,17vh,142px) + clamp(52px,9vh,84px) + 30px);transform-origin:bottom}
-  .panel .ab:nth-child(n+6),.panel .hide-s{display:none}
+  .panel .hide-s{display:none}
   .plabel b{font-size:54px}
   .tname{display:none}
   .prompts{gap:14px;font-size:13px}
@@ -140,13 +140,18 @@ const CSS = `
   .lv{margin-top:3px;font-size:12px}.lv b{font-size:14px}
   .stat{padding:4px 10px;font-size:11px}.stat b{font-size:16px}
   .sec{padding:3px 12px;font-size:10px}
-  .ab{padding:3px 12px;font-size:13px}
-  .panel .ab:nth-child(n+6),.panel .hide-s,.panel .res{display:none}
+  .ab{padding:2px 9px;font-size:13px;gap:6px}
+  .panel .hide-s,.panel .res{display:none}
   .strip{bottom:34px;height:clamp(64px,24vh,92px)}
   .prompts{bottom:6px;font-size:11px;gap:16px}.prompts small{display:none}
   .btn{width:16px;height:16px;font-size:10px}
   .plate{bottom:10px;min-width:130px;padding:6px 16px 8px}.plate b{font-size:18px}
   .vsback{display:none}
+}
+@media (max-height:365px) and (orientation:landscape){
+  .panel .lv,.panel .sec{display:none}
+  .panel .ab{padding-block:1px}
+  .panel{width:clamp(224px,39dvw,280px)}
 }
 .joy{display:none;position:absolute;left:max(28px,env(safe-area-inset-left));bottom:28px;width:128px;height:128px;border-radius:50%;
   background:rgba(8,24,36,.35);border:1.5px solid rgba(95,227,255,.4);pointer-events:auto;touch-action:none}

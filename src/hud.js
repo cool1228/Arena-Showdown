@@ -1,6 +1,8 @@
 /* In-match HUD: health bars, battleground-style skill cluster (4 skills + basic attack), awakening bar, damage numbers, KO banner. */
 
 const I = {
+  note:'<path d="M9 4L21 1V16A4 3 0 1 1 19 13V6L11 8V19A4 3 0 1 1 9 16Z"/>',
+  star:'<path d="M12 1L15 8L23 9L17 14L19 22L12 18L5 22L7 14L1 9L9 8Z"/>',
   kame:    '<circle cx="6.5" cy="12" r="4.2"/><path d="M11 8.6h11v6.8H11z" opacity=".85"/><path d="M13 6h9M13 18h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/>',
   meteor:  '<path d="M3 19 13 3l2.2 1.4L5.4 20.4zM9.5 21 18 8l2.2 1.4L12 22.2zM14 12.5 20.5 3l1.8 1.2L16 13.8z"/>',
   instant: '<path d="M12 1.5 14.8 9l7.7 3-7.7 3L12 22.5 9.2 15 1.5 12l7.7-3z"/>',
@@ -100,6 +102,9 @@ const CSS = `
 @media (max-width:640px) and (orientation:portrait){
   .act{left:10px;right:10px;align-items:stretch}.row{justify-content:space-between}
 }
+#bpm{position:absolute;top:clamp(52px,12dvh,96px);left:4%;width:clamp(130px,23dvw,260px);font:700 12px Rajdhani,sans-serif;letter-spacing:.1em;color:#80fff7;background:linear-gradient(110deg,#040d1eee,#151026af);padding:5px 9px;border-left:2px solid #39c5bb}
+#bpm.cpu{left:auto;right:4%}#bpm.hot{color:white;box-shadow:0 0 14px #e12885aa}
+#bpm i{height:5px;display:block;margin-top:3px;background:linear-gradient(90deg,#39c5bb,#7cf9ff,#e12885) left/var(--fill) 100% no-repeat;mask:repeating-linear-gradient(90deg,black 0 9%,transparent 9% 10%)}
 .act .tools{display:flex;width:100%;gap:9px;align-items:center}
 .tools .awk{width:auto;flex:1;min-height:26px}
 .tools .mine{min-height:32px;width:23%;pointer-events:auto;touch-action:none;cursor:pointer;transform:skewX(-12deg);border:1px solid var(--cy);background:#091726ee;color:#abf6ff;font:700 11px Rajdhani,sans-serif;letter-spacing:.08em}
@@ -119,6 +124,7 @@ export function createHud(cb = {}) {
   root.innerHTML = `
     <div class="hp l" id="hpl" style="--c:var(--p1)"><div class="who"><em>P1</em><b></b></div><div class="bar"><div class="chip"></div><div class="fill"></div></div><div class="num"></div></div>
     <div class="hp r" id="hpr" style="--c:var(--p2)"><div class="who"><em>P2</em><b></b></div><div class="bar"><div class="chip"></div><div class="fill"></div></div><div class="num"></div></div>
+    <div id="bpm" hidden><span></span><i></i></div>
     <div class="act" id="act">
       <div class="tools"><button class="awk" id="awk" aria-label="Awakening"><div class="f"></div><div class="tk"></div><span>Awakening</span></button><button class="mine" aria-label="Plant mine">MINE · M</button></div>
       <div class="row" id="row"></div>
@@ -178,6 +184,18 @@ export function createHud(cb = {}) {
       this.setMine(0); build(skills); this.setAwaken(0, 'charging'); this.clearBanner();
     },
     show(on) { root.classList.toggle('on', !!on); },
+    bpm(f){
+      const box=$('#bpm');
+      box.hidden=!f;
+      if(!f)return;
+      box.classList.toggle('cpu',!f.human);
+      box.classList.toggle('hot',f.encore>0);
+      const text=f.encore>0?'ENCORE · '+f.encore.toFixed(1)+'s':'BPM  '+f.bpm+' / 10';
+      if(box.firstChild.textContent!==text){
+        box.firstChild.textContent=text;
+        box.style.setProperty('--fill',(f.encore?f.encore/8:f.bpm/10)*100+'%');
+      }
+    },
     setMine(seconds){
       const text=seconds>0?'MINE '+Math.ceil(seconds)+'s':'MINE · M';
       if(mine.textContent!==text){mine.textContent=text; mine.disabled=seconds>0;}

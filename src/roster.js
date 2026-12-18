@@ -16,6 +16,17 @@ export const ROSTER = [
     elements: [95, 105, 95, 100, 95, 115],
     color: '#5fb8ff',
   },
+  {
+    id:'miku',name:'Hatsune Miku',epithet:'Encore Overdrive',level:1,health:12160,atk:610,
+    abilities:[['X','Melody Pulse'],['Y','Encore Baton Rush'],['B','High-Note Vortex'],['A','Beat Drop Slam']],
+    skills:[
+      {name:'Melody Pulse',short:'Pulse',icon:'note',cd:3},
+      {name:'Encore Baton Rush',short:'Rush',icon:'meteor',cd:4},
+      {name:'High-Note Vortex',short:'Vortex',icon:'gate',cd:4},
+      {name:'Beat Drop Slam',short:'Slam',icon:'star',cd:5}
+    ],
+    resist:[80,80,80],elements:[84,90,105,120,100,83],color:'#39c5bb'
+  },
 ];
 export const ELEMENTS = ['flame', 'bolt', 'frost', 'wind', 'star', 'void'];
 export const LOCKED_BEFORE = 5, LOCKED_AFTER = 5;     // greyed roster slots shown around the playable fighters
