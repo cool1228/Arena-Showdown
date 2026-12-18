@@ -19,6 +19,7 @@ const ico = n => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true
 const CSS = `
 #hud{position:fixed;inset:0;z-index:4;pointer-events:none;color:var(--ink);font-family:'Rajdhani','Segoe UI',system-ui,sans-serif;letter-spacing:.03em;
   opacity:0;transition:opacity .5s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;--bw:clamp(150px,30vw,480px)}
+body.combatHidden #ui.versus .joy{display:none}
 #hud.on{opacity:1}
 #hud *{box-sizing:border-box}
 /* health */
@@ -107,8 +108,8 @@ const CSS = `
 #bpm i{height:5px;display:block;margin-top:3px;background:linear-gradient(90deg,#39c5bb,#7cf9ff,#e12885) left/var(--fill) 100% no-repeat;mask:repeating-linear-gradient(90deg,black 0 9%,transparent 9% 10%)}
 .act .tools{display:flex;width:100%;gap:9px;align-items:center}
 .tools .awk{width:auto;flex:1;min-height:26px}
-.tools .mine{min-height:32px;width:23%;pointer-events:auto;touch-action:none;cursor:pointer;transform:skewX(-12deg);border:1px solid var(--cy);background:#091726ee;color:#abf6ff;font:700 11px Rajdhani,sans-serif;letter-spacing:.08em}
-.tools .mine:disabled{color:#a2afbd;border-color:#647890}
+.tools .dash,.tools .mine{min-height:32px;width:23%;pointer-events:auto;touch-action:none;cursor:pointer;transform:skewX(-12deg);border:1px solid var(--cy);background:#091726ee;color:#abf6ff;font:700 11px Rajdhani,sans-serif;letter-spacing:.08em}
+.tools .dash:disabled,.tools .mine:disabled{color:#a2afbd;border-color:#647890}
 .act .guard{border-color:#79dcff;font-weight:700;letter-spacing:.06em;font-size:clamp(9px,1.4dvw,12px);touch-action:none}
 .guard.press{background:#195879;box-shadow:inset 0 0 18px #5adfff66}
 @media(orientation:landscape) and (max-width:760px){
@@ -126,7 +127,7 @@ export function createHud(cb = {}) {
     <div class="hp r" id="hpr" style="--c:var(--p2)"><div class="who"><em>P2</em><b></b></div><div class="bar"><div class="chip"></div><div class="fill"></div></div><div class="num"></div></div>
     <div id="bpm" hidden><span></span><i></i></div>
     <div class="act" id="act">
-      <div class="tools"><button class="awk" id="awk" aria-label="Awakening"><div class="f"></div><div class="tk"></div><span>Awakening</span></button><button class="mine" aria-label="Plant mine">MINE · M</button></div>
+      <div class="tools"><button class="awk" id="awk" aria-label="Awakening"><div class="f"></div><div class="tk"></div><span>Awakening</span></button><button class="dash" aria-label="Dash">DASH · Q</button><button class="mine" aria-label="Plant mine">MINE · M</button></div>
       <div class="row" id="row"></div>
     </div>
     <button class="mn" id="mn" aria-label="Menu">Menu</button>
@@ -138,6 +139,8 @@ export function createHud(cb = {}) {
   const hp = { p1: { el: $('#hpl') }, p2: { el: $('#hpr') } };
   for (const k of ['p1', 'p2']) { const e = hp[k].el; Object.assign(hp[k], { fill: e.querySelector('.fill'), chip: e.querySelector('.chip'), num: e.querySelector('.num'), name: e.querySelector('b'), last: 1 }); }
   const mine=root.querySelector('.mine');
+  const dash=root.querySelector('.dash');
+  dash.onpointerdown=e=>{e.preventDefault();cb.onDash();};
   mine.onclick=()=>cb.onMine();
   const awk = $('#awk'), awkF = awk.querySelector('.f'), awkS = awk.querySelector('span');
   let awkMode = '';
@@ -159,7 +162,7 @@ export function createHud(cb = {}) {
       S.cache.push({ f: -1, t: '', hold: false });
     });
     const guard=document.createElement('button');
-    guard.className='sk guard'; guard.innerHTML='GUARD<br>G';
+    guard.className='sk guard'; guard.innerHTML='GUARD<br>B';
     guard.onpointerdown=e=>{
       e.preventDefault();guard.setPointerCapture(e.pointerId);
       guard.classList.add('press');cb.onGuard(true);
@@ -181,9 +184,14 @@ export function createHud(cb = {}) {
     /** p1/p2: {id,name,epithet,color}; skills: the local player's skill list */
     setup(p1, p2, skills) {
       for (const [k, p] of [['p1', p1], ['p2', p2]]) { hp[k].name.textContent = p.name; hp[k].el.style.setProperty('--c', k === 'p1' ? 'var(--p1)' : 'var(--p2)'); hp[k].last = 1; this.setHP(k, 1, 1, true); }
-      this.setMine(0); build(skills); this.setAwaken(0, 'charging'); this.clearBanner();
+      this.awakenKey=p1.id==='miku'?'G':'F';this.setMine(0); build(skills); this.setAwaken(0, 'charging'); this.clearBanner();
     },
-    show(on) { root.classList.toggle('on', !!on); },
+    show(on) { document.body.classList.toggle('combatHidden',!on); root.classList.toggle('on', !!on); },
+    dash(seconds){
+      const label=seconds>0?seconds.toFixed(1):'DASH · Q';
+      if(dash.textContent!==label){dash.textContent=label;dash.disabled=seconds>0;}
+    },
+    setSkills:build,
     bpm(f){
       const box=$('#bpm');
       box.hidden=!f;
@@ -213,7 +221,7 @@ export function createHud(cb = {}) {
       awkF.style.transform = `scaleX(${Math.min(1, Math.max(0, frac))})`;
       if (mode !== awkMode) {
         awkMode = mode; awk.classList.toggle('ready', mode === 'ready'); awk.classList.toggle('active', mode === 'active');
-        awkS.textContent = mode === 'ready' ? 'Tap to awaken' : mode === 'active' ? 'Awakened' : 'Awakening';
+        awkS.textContent = mode === 'ready' ? 'Awaken · '+this.awakenKey : mode === 'active' ? 'Awakened' : 'Awakening';
       }
     },
     /** per frame: [{rem,total,hold}] */

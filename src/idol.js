@@ -4,20 +4,7 @@ import {outExpo} from './energy.js';
 export const mint=0x39c5bb, pink=0xe12885;
 export const scale=f=>1+.05*(f.bpm||0);
 export function resetIdol(f){
-  Object.assign(f,{bpm:0,encore:0,chain:0,queue:[],beatPose:null,linked:false,glide:0,flick:null,stickHeld:false});
-}
-// Both the keyboard and the virtual stick use a return-to-neutral double flick.
-export function glideInput(f,x,y,dt){
-  f.glide=Math.max(0,f.glide-dt);
-  if(f.flick && (f.flick.time-=dt)<=0)f.flick=null;
-  const magnitude=Math.hypot(x,y);
-  if(magnitude<.24)f.stickHeld=false;
-  if(magnitude<.78 || f.stickHeld)return;
-  f.stickHeld=true;
-  if(f.act || f.blocking || f.dead)return;
-  if(f.flick && f.flick.x*x+f.flick.y*y>.62){
-    f.glide=.21;f.flick=null;
-  }else f.flick={x,y,time:.3};
+  Object.assign(f,{bpm:0,encore:0,chain:0,queue:[],beatPose:null,linked:false});
 }
 export function stack(f,amount){
   if(f.id!=='miku') return;
@@ -57,8 +44,8 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
     const follow=f.chain>1 && f.linked && slot!==0;
     const travel=follow?Math.max(0,distance-1.26):slot===1?Math.min(6.5,Math.max(0,distance-1.18)):0;
     f.linked=false;
-    const carry=Math.min(.85,f.r.speed*.1+f.glide*2);
-    f.glide=0;
+    const carry=Math.min(.85,f.r.speed*.1+(f.evade ? .28 : 0));
+    f.evade=null;
     let moved=0;
     onCancel(f,()=>{
       beams.forEach(b=>b.kill());

@@ -17,7 +17,7 @@ export const ROSTER = [
     color: '#5fb8ff',
   },
   {
-    id:'miku',name:'Hatsune Miku',epithet:'Encore Overdrive',level:1,health:12160,atk:610,
+    id:'miku',name:'Hatsune Miku',epithet:'Encore Overdrive',level:1,health:10000,atk:610,
     abilities:[['X','Melody Pulse'],['Y','Encore Baton Rush'],['B','High-Note Vortex'],['A','Beat Drop Slam']],
     skills:[
       {name:'Melody Pulse',short:'Pulse',icon:'note',cd:3},

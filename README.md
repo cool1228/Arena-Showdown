@@ -12,13 +12,16 @@ Select your fighter and the CPU opponent with A/D or arrow keys and Enter. Touch
 | --- | --- | --- |
 | Move relative to the opponent | WASD or arrows | Joystick |
 | Three-hit combo | Tap J or Space in sequence | Attack |
-| Brace against attacks | Hold G | Hold Guard |
+| Directional dash | Q or double-tap a direction | Dash or double-flick the stick |
+| Brace against attacks | Hold B | Hold Guard |
 | Place proximity mine | M | Mine |
 | Four skills | 1–4 | Skill icons |
-| Awaken at full meter | F | Awakening bar |
+| Awaken at full meter | G for Miku, F for any fighter | Awakening bar |
 | Return to selection | Esc | Menu |
 
-A guard covers the front and slows movement. Rear strikes, slams, Nuclear Fission and Spirit Bomb bypass it. Garou's Water Stream has a separate counter window. The mine arms after 450 ms, triggers within 1.5 world units of a grounded opponent, expires after 6 seconds and recharges in 10 seconds. It is a separate tactical action for the human player.
+The arena has 2.25 times its previous surface area. Spawns are 6.9 metres apart. A dash covers up to 3.65 metres in 235 ms, has 105 ms of startup invulnerability and recharges in 2.5 seconds. The dash keeps its initial world heading while the camera tracks the opponent. Without directional input it goes forward. Dash can cancel a basic attack.
+
+G also guards unless Miku has a full Awakening meter. A guard covers the front and slows movement. Rear strikes, slams, Nuclear Fission and Spirit Bomb bypass it. Garou's Water Stream has a separate counter window. The mine arms after 450 ms, triggers within 1.5 world units of a grounded opponent, expires after 6 seconds and recharges in 10 seconds. It is a separate tactical action for the human player.
 
 | Slot | Goku | Cosmic Garou |
 | --- | --- | --- |
@@ -29,7 +32,7 @@ A guard covers the front and slows movement. Rear strikes, slams, Nuclear Fissio
 
 ## Hatsune Miku
 
-Miku has 12,160 HP (80% of Goku’s). Double-tap a movement direction or flick the joystick twice to glide. Cancel any basic strike into a special. Queue up to three more specials in any order while the first plays. Try **1 → 2 → 3 → 4** to close from range, carry the target, launch and bounce for five BPM.
+Miku has 10,000 HP and walks at 6.15 metres per second without a sprint modifier. Goku walks at 2.9 and Garou moves at 4.1. Cancel any basic strike into a special. Queue up to three more specials in any order while the first plays. Try **1 → 2 → 3 → 4** to close from range, carry the target, launch and bounce for five BPM.
 
 | Slot | Move | Cooldown | Effect |
 | --- | --- | --- | --- |
@@ -42,9 +45,26 @@ Each connecting special earns one BPM unless specified otherwise. Each stack add
 
 The supplied character is in `assets/miku.glb`. The separate `assets/encore-staff.glb` uses metres, extends from −0.8 to +0.8 along Y and spins about its origin. Regenerate it with `node tools/staff.mjs` after installing dependencies. The GLB contains the weapon geometry and materials. The ribbon, equalizer and notes run in `src/music.js`. The grip, expressions and spring motion run in `src/mikuRig.js`. Special timing and BPM live in `src/idol.js`.
 
+## Virtual Diva
+
+Press G at full meter while grounded and free to act. The opening 2.8 seconds protect Miku, pause regular combat and push nearby rivals away at the 1.9-second downbeat. Movement and the four Ultimate buttons return together. Reduced motion keeps the gameplay camera and disables the lens split and shake.
+
+The set lasts 15 seconds of simulation time. Every fourth connected basic attack adds a soundwave burst. The BPM passive stays independent. The set uses the existing 1.3× Awakening damage and 1.6× cooldown rates, with BPM scaling still applied to damage. The cooldowns below are nominal values before those modifiers.
+
+| Slot | Ultimate | Base cooldown | Timing and targeting |
+| --- | --- | --- | --- |
+| 1 | World is Mine | 9 s | A 7.2 m base radius. Slows walking to 33%, strikes on five beats and ends with a launch. |
+| 2 | Disappearance Barrage | 7 s | Rushes up to 8 m. A confirmed hit starts seven teleports and a downward slam. |
+| 3 | Senbonzakura | 6 s | Counters for 1.2 s. A successful counter triggers slow motion, six cuts and a launch. |
+| 4 | Diva’s Encore | 11 s | Charges for 1 s. Tracks a visible opponent within 36 m or follows the camera direction without a lock. |
+
+The finisher samples the microphone and opponent's spine after both rigs update. The same finite ray drives the cylinder, wavefronts and damage checks. Ground impacts use the actual platform mesh. The scorch below a target is visual only.
+
+The new modules are `src/dash.js` for the shared impulse, `src/stage.js` for the camera and concert effects, and `src/ultimate.js` for move timing and targeting.
+
 ## Build and check
 
-Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py` and `python3 test/miku.py`. The test uses the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. It does not benchmark frame rate.
+Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py`, `python3 test/miku.py` and `python3 test/diva.py`. The test uses the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. It does not benchmark frame rate.
 
 ## Reuse the effects
 

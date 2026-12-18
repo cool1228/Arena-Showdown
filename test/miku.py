@@ -29,7 +29,7 @@ with sync_playwright() as pw:
             d.startPlay();
             window.p=c.F[id]; window.enemy=c.F[d.game.p2];
             enemy.ai.t=1e9;
-            enemy.r.anchor.y=2.3-gap;
+            enemy.r.anchor.y=p.r.anchor.y-gap;
             tick(12);
         };
     }""")
@@ -48,7 +48,7 @@ with sync_playwright() as pw:
     page.keyboard.press('Enter')
     page.keyboard.press('Enter')
     page.wait_for_function("d.game.stage==='versus'")
-    assert ev("d.game.p1==='miku' && d.staff.visible && c.F.miku.max===12160")
+    assert ev("d.game.p1==='miku' && d.staff.visible && c.F.miku.max===10000")
     ev("start('miku',2)")
     print('ready',ev('[p.hp,p.r.rt.ok,d.staff.position.toArray()]'))
     render('idol')
@@ -90,7 +90,7 @@ with sync_playwright() as pw:
     ev("d.game.p1='garou';d.game.p2='miku';d.startPlay();tick(90)")
     assert ev("d.staff.visible && !c.F.miku.human && !d.goku.wrap.visible")
     ev("start('miku',6);p.bpm=5;window.__joy={x:0,y:1};tick(2);__joy.y=0;tick(2);__joy.y=1;tick(2)")
-    assert ev('p.glide>0 && p.r.speed>p.r.speedMax')
+    assert ev('p.evade && p.r.speed>p.r.speedMax')
     ev("__joy.y=0;c.skillDown(0);tick(11)")
     assert ev('d.fx.root.children.filter(n=>n.material?.uniforms?.uLen).length===3')
     render('spread')

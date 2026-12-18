@@ -29,7 +29,7 @@ with sync_playwright() as pw:
             d.startPlay();
             window.p=c.F[id]; window.enemy=c.F[d.game.p2];
             enemy.ai.t=1e9;
-            enemy.r.anchor.y=2.3-gap;
+            enemy.r.anchor.y=p.r.anchor.y-gap;
             tick(12);
         };
     }""")
@@ -81,7 +81,7 @@ with sync_playwright() as pw:
     ev('tick(36)')
     render('mine')
     assert ev("enemy.hp===enemy.max && document.querySelector('.mine').disabled")
-    ev('enemy.r.anchor.y=0.5; tick(2)')
+    ev('enemy.r.anchor.y=p.r.anchor.y-1; tick(2)')
     assert ev("enemy.hp<enemy.max && c.state.hs>0")
     ev("tick(165)")
     assert ev('d.fx.root.children.length===1')

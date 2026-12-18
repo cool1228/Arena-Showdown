@@ -124,7 +124,7 @@ export function createFX(scene, timeU) {
           radial=position;
           vec3 p=position;
           float wave=simplex(position.xy*2.+vec2(position.z*uLen-uTime*9.,uTime));
-          p.xy*=.76+.10*wave+.16*exp(-position.z*45.);
+          ${o.precise?'p.xy*=1.;':'p.xy*=.76+.10*wave+.16*exp(-position.z*45.);'}
           gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
         }`,
       fragmentShader:`${NOISE}
@@ -151,12 +151,13 @@ export function createFX(scene, timeU) {
     const h = { mesh: m, mat, radius: o.radius || 0.5, len: o.len || 10, alpha: 1, origin: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, 1), dead: false,
       set(origin, dir) { this.origin.copy(origin); this.dir.copy(dir).normalize(); },
       kill() { if (this.dead) return; this.dead = true; root.remove(m); coreMat.dispose(); mat.dispose(); } };
-    const e = { obj: null, life: Infinity, age: 0, handle: h, update: () => {
+    h.sync=()=>{
       if (h.dead) return false;
       m.position.copy(h.origin); m.lookAt(_v.copy(h.origin).add(h.dir)); m.scale.set(h.radius, h.radius, h.len); mat.uniforms.uA.value = h.alpha; mat.uniforms.uLen.value = h.len;
       coreMat.uniforms.uLen.value=h.len; coreMat.uniforms.uA.value=h.alpha;
-    }, dispose() {} };
-    live.push(e); return h;
+    };
+    live.push({obj:null,life:Infinity,age:0,handle:h,update:h.sync});
+    return h;
   }
 
   /* ───────── orb (energy ball) ───────── */
@@ -245,5 +246,5 @@ export function createFX(scene, timeU) {
   function clear() { for (const e of live) { if (e.obj) root.remove(e.obj); if (e.handle) e.handle.kill(); e.dispose && e.dispose(); } live.length = 0; root.children.slice().forEach(c => { if (c !== pts) root.remove(c); }); lightPool.forEach(l => { l.intensity = 0; l.userData.free = true; }); P.siz.fill(0); aSiz.needsUpdate=true; P.age.fill(9); P.max.fill(1); }
   function setCamera(cam, heightPx) { pMat.uniforms.uScale.value = heightPx / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)); }
 
-  return { root, slash, guard, emit, burst, groundBurst, sprite, ring, light, beam, orb, portal, update, clear, setCamera, rnd, C };
+  return { root, addLive, slash, guard, emit, burst, groundBurst, sprite, ring, light, beam, orb, portal, update, clear, setCamera, rnd, C };
 }

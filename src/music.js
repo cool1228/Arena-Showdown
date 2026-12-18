@@ -47,7 +47,7 @@ function ribbon(root,time){
     p.needsUpdate=true;
   };
 }
-function glyph(){
+export function glyph(){
   const shape=new T.Shape();
   shape.moveTo(0,0);shape.bezierCurveTo(-.8,-.07,-.57,-.65,-.07,-.4);
   shape.quadraticCurveTo(.12,-.34,.12,-.12);shape.lineTo(.12,.4);
@@ -79,6 +79,7 @@ export function createMusic(scene,fx,time,model,camera,ripple){
   let next=0;
   function echo(){
     const ghost=ghosts[next++%ghosts.length],pos=ghost.geometry.attributes.position;
+    ghost.material.color.copy(next%2?cyan:magenta);
     const v=new V();
     for(let i=0;i<pos.count;i++){
       const mesh=meshes[i%meshes.length];
@@ -102,7 +103,7 @@ export function createMusic(scene,fx,time,model,camera,ripple){
     burst(point,up,hot?27:15);
   }
   function sample(f,mic,cap,dt,fast){
-    const hot=f?.encore>0, swing=!!f?.beatPose;
+    const hot=f?.encore>0, swing=f?.beatPose?.slot<5;
     root.visible=!!f;
     const end=mic.clone().lerp(cap,-.5*(scale(f||{})-1)-(hot?.62:0));
     trail(end,cap,swing,hot,dt);
@@ -116,7 +117,7 @@ export function createMusic(scene,fx,time,model,camera,ripple){
         fx.emit(base.x,base.y,base.z,0,4,0,cyan,.42,.3);
       }
     }
-    if(hot && fast && ghostTimer<=0){echo();ghostTimer=.065;}
+    if(((hot && fast) || f?.barrage) && ghostTimer<=0){echo();ghostTimer=.065;}
     for(const g of ghosts)if(g.visible){g.material.opacity-=dt*2.75;g.visible=g.material.opacity>0;}
     for(const m of [notes,pixels,bars])m.count=0;
     for(let i=particles.length-1;i>=0;i--){
@@ -144,7 +145,7 @@ export function createMusic(scene,fx,time,model,camera,ripple){
         scratch.updateMatrix();notes.setMatrixAt(notes.count,scratch.matrix);notes.setColorAt(notes.count++,i%2?cyan:magenta);
       }
     }
-    if(swing && f.beatPose.slot!==4){
+    if(swing && f.beatPose.slot<4){
       const {slot,u}=f.beatPose;
       const c=new V(f.r.anchor.x,mic.y,f.r.anchor.y);
       const beam=slot===0;

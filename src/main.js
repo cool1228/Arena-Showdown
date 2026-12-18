@@ -1,3 +1,4 @@
+import {createStage,directIntro} from './stage.js';
 import {prepareIdol,createPerformer} from './mikuRig.js';
 import {createMusic} from './music.js';
 /*  ARENA SHOWDOWN – premium presentation of the supplied arena + two fighters (idle only).
@@ -25,7 +26,7 @@ import { createUI } from './ui.js';
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');                         // deterministic frame for QA screenshots
 const SHOT_T = parseFloat(Q.get('t') ?? '2.4');
-const ARENA_SCALE = 42;                              // arena is authored ~1.25 units wide; scale to human size
+const ARENA_SCALE = 63;                              // arena is authored ~1.25 units wide; scale to human size
 const AS = ARENA_SCALE / 24;                          // growth relative to the first (cramped) layout
 const GOKU_HEIGHT = 1.78;                            // metres
 const GAROU_HEIGHT = 2.00;
@@ -53,9 +54,9 @@ const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x07040c);
-scene.fog = new THREE.FogExp2(0x1d0e1c, 0.042);
+scene.fog = new THREE.FogExp2(0x1d0e1c, 0.028);
 
-const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.1, 300);
+const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.1, 450);
 
 /* ──────────────────────────────────────────────────────────────
    LOADING
@@ -366,7 +367,7 @@ function makeRig(id, c, pose, speedMax) {
     home: new THREE.Vector2(hips.x, hips.z),
   };
 }
-const rigs = { miku:makeRig('miku',mikuC,idolPose,5.3),goku: makeRig('goku', gokuC, gokuPose, 2.9), garou: makeRig('garou', garouC, garouIdle, 4.1) };
+const rigs = { miku:makeRig('miku',mikuC,idolPose,6.15),goku: makeRig('goku', gokuC, gokuPose, 2.9), garou: makeRig('garou', garouC, garouIdle, 4.1) };
 const garouBind = {}; for (const k of POSE_BONES) if (garouC.bones[k]) garouBind[garouC.bones[k].uuid] = garouIdle.rest[k];
 rigs.miku.rt=new Retargeter(animData,mikuC,b=>idolBind[b.uuid],rigs.miku.native);
 rigs.goku.rt = new Retargeter(animData, gokuC, b => gokuBind[b.uuid], rigs.goku.native);
@@ -500,6 +501,7 @@ function stepRigs(t, dt) {
       c.wrap.position.y+=ground+r.sole-footMin(c)+(r.air||0);
       if(play && r.lying){c.wrap.updateMatrixWorld(true);c.wrap.position.y+=ground+.1-bodyMin(c);}
       performer.finish(t,dt,fighter,ground);
+      fx.stage.update(fighter,dt,ground);
     } else if (id === 'goku') {
       gokuMixer.setTime(t);
       if (r.moveW > 0.002) { const wd = r.rt.dur('Walk_Loop'); r.rt.apply('Walk_Loop', ((r.phase / (Math.PI * 2)) % 1 + 1) % 1 * wd, r.moveW, { loop: true, hips: false }); }
@@ -558,11 +560,11 @@ gokuC.wrap.visible = true; garouC.wrap.visible = true;
    LIGHTING  (cool moonlit key + lava underglow + warm/cool rim kickers)
    ────────────────────────────────────────────────────────────── */
 const key = new THREE.DirectionalLight(0xdbe5ff, 3.3);
-key.position.set(-7.5, 12.0, 9.0);
+key.position.set(-7.5, 12.0, 9.0).multiplyScalar(1.5);
 key.target.position.set(0, 1.0, 0);
 key.castShadow = true;
 key.shadow.mapSize.setScalar(mobile?1024:2048);
-Object.assign(key.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 2, far: 40 });
+Object.assign(key.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 2, far: 60 });
 key.shadow.bias = -0.00025; key.shadow.normalBias = 0.025; key.shadow.radius = 3;
 scene.add(key, key.target);
 
@@ -572,7 +574,7 @@ const fill = new THREE.DirectionalLight(0xffd7ac, 0.28);   fill.position.set(2, 
 const hemi = new THREE.HemisphereLight(0x4a4f9a, 0xff6428, 0.18); scene.add(hemi);
 
 // lava glow from below – clustered around the platform, gently flickering
-const LAVA_I = 16;
+const LAVA_I = 33;
 const lavaLights = [];
 const lavaSpots = [[-3.0, -1.4, 2.6], [3.2, -1.4, 2.4], [-3.2, -1.4, -2.4], [2.8, -1.4, -2.8], [0, -1.8, 4.2], [0, -1.8, -4.2]].map(p => p.map(v => v * AS));
 lavaSpots.forEach((p, i) => {
@@ -694,10 +696,10 @@ composer.addPass(new OutputPass());
 
 const ripple=new THREE.Vector3(.5,.5,-10);
 const GradeShader = {
-  uniforms: { bass:{value:ripple},tDiffuse: { value: null }, uTime: timeU, uRes: { value: new THREE.Vector2(W() * PR, H() * PR) } },
+  uniforms: { split:{value:0},bass:{value:ripple},tDiffuse: { value: null }, uTime: timeU, uRes: { value: new THREE.Vector2(W() * PR, H() * PR) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: `
-    uniform vec3 bass;uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; varying vec2 vUv;
+    uniform float split;uniform vec3 bass;uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; varying vec2 vUv;
     float luma(vec3 c){ return dot(c, vec3(0.2126,0.7152,0.0722)); }
     void main(){
       vec2 uv = vUv; vec2 d = uv - 0.5; float r2 = dot(d,d);
@@ -708,7 +710,7 @@ const GradeShader = {
         float ridge=(radius-elapsed*2.1)*42.;
         uv+=delta*.067*exp(-ridge*ridge)*(1.-elapsed/.32);
       }
-      vec2 off = d * r2 * 0.010;                                   // faint lens fringing toward the edges
+      vec2 off = d * (r2 * 0.010+.047*split);                                   // faint lens fringing toward the edges
       vec3 c = vec3( texture2D(tDiffuse, uv+off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv-off).b );
       // split-tone: cool violet-teal shadows, warm highlights
       float l = luma(c);
@@ -744,8 +746,14 @@ function playShot(t) {
   const back = (narrow ? 5.0 : 4.1) + camFx.back, up = narrow ? 2.3 : 2.1, side = (narrow?.9:1.68) + camFx.side;
   _tgt.pos.set(p1.anchor.x - f.x * back + right.x * side, up, p1.anchor.y - f.z * back + right.z * side);
   const r = Math.hypot(_tgt.pos.x, _tgt.pos.z); const RMAX = 6.2 * AS; if (r > RMAX) { _tgt.pos.x *= RMAX / r; _tgt.pos.z *= RMAX / r; }   // stay inside the crater rim
+  const beam=combat?.F.miku.laser;
+  if(beam){
+    const lift=rigs.miku.air||0;
+    _tgt.pos.y+=lift*(game.p1==='miku'?1.27:.27);
+  }
   const m = 0.3;                                           // look ahead of the fighter, nudged toward the opponent
   _tgt.look.set(p1.anchor.x + f.x * 1.22 + (p2.anchor.x - p1.anchor.x) * m + right.x * 0.2, 1.3, p1.anchor.y + f.z * 1.22 + (p2.anchor.y - p1.anchor.y) * m + right.z * 0.2);
+  if(beam)_tgt.look.y+=(rigs.miku.air||0)*.53;
   _tgt.fov = narrow ? 64 : 50; return _tgt;
 }
 /** Character-select portrait: the highlighted fighter turns to face this camera. */
@@ -762,7 +770,11 @@ function selectShot(id, t) {
 const camState = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30, snap: 'intro', dof: 1 };
 function updateCamera(t, dt) {
   const tg = game.stage === 'select' ? selectShot(game.hover, t) : playShot(t);
-  if (camState.snap) {
+  const diva=combat?.F.miku;
+  const directing=game.stage==='versus' && diva?.intro!=null && !reduced.matches;
+  if(directing)directIntro(tg,diva);
+  grade.uniforms.split.value=directing?Math.max(0,1-Math.abs(diva.intro-1.94)*4):0;
+  if (camState.snap || directing) {
     camState.pos.copy(tg.pos); camState.look.copy(tg.look); camState.fov = tg.fov;
     if (camState.snap === 'intro' && !SHOT) { camState.pos.add(new THREE.Vector3(0.7, 0.35, 1.9)); camState.fov += 6; }   // slow push-in on first reveal
     camState.snap = false;
@@ -798,19 +810,19 @@ const fighters = { miku:mikuC,goku: gokuC, garou: garouC };
 /** Reset both fighters for a match: P1 near the camera side, P2 across the platform, facing each other. */
 function startPlay() {
   const a = rigs[game.p1], b = rigs[game.p2];
-  a.anchor.set(0, 2.3); b.anchor.set(0, -2.3);
+  a.anchor.set(0, 3.45); b.anchor.set(0, -3.45);
   a.yaw = a.targetYaw = Math.PI; b.yaw = b.targetYaw = 0;
   for (const r of [a, b]) { r.speed = 0; r.moveW = 0; r.lift = 0; r.phase = 0; }
   camFwd.set(0, 0, -1);
   gtao.enabled=bokeh.enabled=false;
-  fx.music.reset();
+  fx.music.reset();fx.stage.reset();
   staff.visible=[game.p1,game.p2].includes('miku');
   combat.start(game.p1, game.p2);
   camState.snap = 'versus';
 }
 function goHome() {
   gtao.enabled=bokeh.enabled=true;
-  combat.stop();fx.music.reset();
+  combat.stop();fx.music.reset();fx.stage.reset();
   for (const id of Object.keys(rigs)) { const r = rigs[id]; r.anchor.copy(HOMES[id]); r.speed = 0; r.moveW = 0; r.lift = 0; r.yaw = r.targetYaw = faceTo(r, 0, 0); }
 }
 
@@ -845,6 +857,7 @@ function makePortraits() {
 const fx = createFX(scene, timeU);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 fx.music=createMusic(scene,fx,timeU,miku,camera,ripple);
+fx.stage=createStage(scene,camera,miku,cloth,staff);
 const performer=createPerformer(rigs.miku,staff,cloth,fx);
 const camFx = { push:new THREE.Vector3(), age:0, drag: 0, s: 0, f: 0, side: 0, sideT: 0, back: 0, backT: 0, shake(a) { if(a>this.s*1.3)this.age=0; this.s=Math.max(this.s,a); }, fov(d) { this.f = d; }, frame(side, back = 0) { this.sideT = side; this.backT = back; } };
 const _proj = new THREE.Vector3();
@@ -855,9 +868,10 @@ addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest(
 addEventListener('pointermove', e => { if (e.pointerId === dragId) { camFx.drag += (e.clientX - dragX) * 0.006; dragX = e.clientX; } });
 addEventListener('pointerup', e => { if (e.pointerId === dragId) dragId = null; });
 const hud = createHud({
-  onSkillDown: i => combat.skillDown(i), onSkillUp: i => combat.skillUp(i), onBasic: () => combat.basic(), onGuard:on=>combat.guard(on), onMine:()=>combat.plant(), onAwaken: () => combat.awaken(), onMenu: () => ui.onVersusBack(),
+  onSkillDown: i => combat.skillDown(i), onSkillUp: i => combat.skillUp(i), onBasic: () => combat.basic(), onGuard:on=>combat.guard(on), onDash:()=>combat.dash(), onMine:()=>combat.plant(), onAwaken: () => combat.awaken(), onMenu: () => ui.onVersusBack(),
 });
 combat = createCombat({
+  camera,platform:arenaMeshes.base_Main_Base_0,
   scene, rigs, fx, hud, keys, walkable, platformHeightAt, camFwd, faceTo, wrapAngle, project, camFx, readInput,
   onMatchEnd: what => { if (what === 'rematch') { startPlay(); } else ui.onVersusBack(); },
 });
@@ -900,6 +914,7 @@ function update(t, dt) {
   camFx.push.multiplyScalar(Math.exp(-dt*14));camFx.age+=dt; camFx.s *= Math.exp(-dt * 12); camFx.f *= Math.exp(-dt * 5);
   if (SHOT && combat.active) combat.qa(Q);
   stepRigs(t, dt);
+  if(combat.active && combat.state.delta>0)combat.afterPose();
   lavaLights.forEach(l => { const s = l.userData.seed; l.intensity = LAVA_I * (1 + 0.18 * Math.sin(t * 1.3 + s) + 0.10 * Math.sin(t * 3.1 + s * 2.3) + 0.05 * Math.sin(t * 7.7 + s * 5.1)); });
 }
 let curPR = PR, acc = 0, nAcc = 0, adaptCooldown = 0;
@@ -941,5 +956,5 @@ function onResize() {
 window.addEventListener('resize', onResize);
 embers.material.uniforms.uPx.value = PR * H();
 if (SHOT || Q.has('debug')) window.__render = () => { composer.render(); };
-if (SHOT || Q.has('debug')) window.__debug = { mikuC,staff,update, updateCamera, game, startPlay, combat, fx, rigs, garouIdle2: garouIdle, THREE, gokuMixer, gokuDur, garouSpec, garouIdle, key, composer, renderer, scene, camera, goku: gokuC, garou: garouC, arenaMeshes, garouMats, platformHeightAt };
+if (SHOT || Q.has('debug')) window.__debug = { walkable,mikuC,staff,update, updateCamera, game, startPlay, combat, fx, rigs, garouIdle2: garouIdle, THREE, gokuMixer, gokuDur, garouSpec, garouIdle, key, composer, renderer, scene, camera, goku: gokuC, garou: garouC, arenaMeshes, garouMats, platformHeightAt };
 frame();

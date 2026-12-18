@@ -85,7 +85,7 @@ export function createPerformer(r,staff,cloth,fx){
     if(r.moveW>.001) r.rt.apply('Jog_Fwd_Loop',r.phase/(2*Math.PI)*r.rt.dur('Jog_Fwd_Loop'),r.moveW,{loop:true,hips:false});
     const idle=(1-r.moveW)*(f?.act||f?.blocking?0:1);
     const blink=Math.max(0,1-Math.abs(t%3-1.6)*13);
-    const singing=f?.beatPose?.slot===0;
+    const singing=f?.beatPose?.slot===0 || f?.intro>1;
     const expression={Happy:idle*.55,Wink:idle*Math.max(0,1-Math.abs(t%4-.68)*6),
       Blink_L:blink,Blink_R:blink,Determined:f?.blocking||f?.act?.kind==='basic'?.75:0,
       A:singing?.72:0,Excited:singing?.48:0};
@@ -97,7 +97,7 @@ export function createPerformer(r,staff,cloth,fx){
       }
     }
     stance=T.MathUtils.damp(stance,idle,16,dt);
-    if(f?.glide>0)b.Spine2.rotateX(.32*Math.sin(Math.PI*f.glide/.21));
+    if(f?.evade)b.Spine2.rotateX(.32*Math.sin(Math.PI*f.evade.t));
     b.Head.rotateZ(.075*Math.sin(beat*.5)*stance);
     b.Spine2.rotateY(.15*Math.sin(beat*.5+.4)*stance);
     b.LeftFoot.rotateY(-.22*stance);
@@ -151,11 +151,21 @@ export function createPerformer(r,staff,cloth,fx){
         high=T.MathUtils.lerp(high,ground+.8-center.y,slam);
         reach-=.13*slam;break;
       }
+      case 5: tilt=.26;azimuth=.1;high=-.27;break;
+      case 6: tilt*=1-u;azimuth+=1.51*u;high+=.15*u;break;
       case 4: tilt-=.75*envelope;azimuth+=2.15*envelope;high+=.13*envelope;break;
     }
     const axis=side.clone().multiplyScalar(Math.cos(azimuth)*Math.cos(tilt))
       .addScaledVector(forward,Math.sin(azimuth)*Math.cos(tilt)).addScaledVector(up,Math.sin(tilt));
     center.addScaledVector(forward,reach).addScaledVector(up,high);
+    const sing=f?.intro!=null?ease((f.intro-.78)/.7)*(1-ease((f.intro-2.15)/.63)):0;
+    if(sing){
+      axis.lerp(side.clone().multiplyScalar(.47).addScaledVector(up,.88).addScaledVector(forward,-.15).normalize(),sing).normalize();
+      center.lerp(point(b.Head).addScaledVector(forward,.18).addScaledVector(up,.016).addScaledVector(axis,-.75),sing);
+    }
+    if(f?.laser?.aim.lengthSq()>.1){
+      axis.lerp(f.laser.aim,u).normalize();
+    }
     // A buffered cancel may cut the recovery short. Carry the previous grip
     // through the first few frames instead of teleporting the wrist targets.
     if(previousSlot!==a?.slot){
@@ -180,7 +190,7 @@ export function createPerformer(r,staff,cloth,fx){
       const normal=new V().crossVectors(axis,tangent);
       const palm=new Q().setFromRotationMatrix(new T.Matrix4().makeBasis(axis,tangent,normal));
       for(const sign of [-1,1]){
-        const target=center.clone().addScaledVector(axis,sign*spacing).addScaledVector(tangent,-.053).addScaledVector(normal,.016);
+        const target=center.clone().addScaledVector(axis,sign*spacing+.39*sing).addScaledVector(tangent,-.053).addScaledVector(normal,.016);
         grip(b,sign===1?'Left':'Right',target,side.clone().multiplyScalar(sign*.52).addScaledVector(up,-1));
         const hand=b[sign===1?'LeftHand':'RightHand'];
         hand.quaternion.copy(hand.parent.getWorldQuaternion(new Q()).invert().multiply(palm));
@@ -189,7 +199,7 @@ export function createPerformer(r,staff,cloth,fx){
     staff.position.copy(center);staff.quaternion.setFromUnitVectors(up,axis);
     mic.copy(center).addScaledVector(axis,.8);cap.copy(center).addScaledVector(axis,-.8);
     staff.visible=wrap.visible;
-    fx.music.sample(f,mic,cap,dt,spin || f?.glide>0 || motion>.65);
+    fx.music.sample(f,mic,cap,dt,spin || f?.evade || motion>.65);
   }
   return {pose,finish};
 }
