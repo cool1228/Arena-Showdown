@@ -141,6 +141,7 @@ export function ultimateKit({camera,platform,fx,state,audio,camFx,play,oppOf,gro
       if(!o.dead)f.r.targetYaw=Math.atan2(o.r.anchor.x-f.r.anchor.x,o.r.anchor.y-f.r.anchor.y);
       if(t>=1-1e-6 && !laser.beam){
         orb.kill();laser.beam=fx.beam({edge:mint,radius:laser.radius,precise:true});
+        f.act.projectiles=[laser.beam];
         audio.beam(1.1);audio.drop();camFx.shake(.64);
       }
       if(t>=2.08)laser.beam.kill();

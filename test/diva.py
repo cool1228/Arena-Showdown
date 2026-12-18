@@ -51,19 +51,19 @@ with sync_playwright() as pw:
             ev('tick(145)')
             assert ev('!p.dashCD')
         print(who,'dash ok')
-    ev("start('miku',3);p.aw=100;window.hp=enemy.hp")
+    ev("start('miku',3);p.aw=140;window.hp=enemy.hp")
     page.keyboard.press('g')
     for i,n in enumerate([32,60,28,50]):
         ev(f'tick({n})')
         print('intro',ev('[p.intro,p.awT,p.inv,enemy.r.anchor.y,d.camera.position.toArray()]'))
         render('intro'+str(i))
-    assert ev('!p.intro && p.awT>14 && enemy.hp===hp && enemy.r.anchor.y<0 && p.hp===10000')
+    assert ev('!p.intro && p.awT>23 && enemy.hp===hp && enemy.r.anchor.y<0 && p.hp===30000')
     assert not errors
     assert ev("p.ultimate && document.querySelector('#row button').getAttribute('aria-label')==='World is Mine'")
-    ev('tick(920)')
+    ev('tick(1450)')
     assert ev("!p.ultimate && !p.awT && p.skills[0].name==='Melody Pulse'")
     ev("""()=>{window.wake=(gap=4)=>{
-      start('miku',gap);p.aw=100;c.awaken();tick(169);
+      start('miku',gap);p.aw=140;c.awaken();tick(169);
       enemy.r.anchor.y=p.r.anchor.y-gap;enemy.kv.set(0,0);tick(2);
     }}""")
     for slot in range(1,5):
@@ -97,7 +97,7 @@ with sync_playwright() as pw:
         print('slot',slot,ev('[enemy.max-enemy.hp,p.act?.kind,p.air,p.bpm,enemy.domainSlow]'))
         assert ev('enemy.hp<enemy.max && !p.act && !p.air && !enemy.domainSlow')
     ev("wake();c.skillDown(2);tick(74)")
-    assert ev('!p.counter && p.hp===10000')
+    assert ev('!p.counter && p.hp===30000')
     ev("wake();c.skillDown(3);tick(44);enemy.visible=false;tick(25)")
     assert ev('!p.laser.contact && enemy.hp===enemy.max && p.laser.aim.dot(d.camera.getWorldDirection(new d.THREE.Vector3()))>.99')
     ev("start('miku',3);tick(5)")

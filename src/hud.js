@@ -37,8 +37,16 @@ body.combatHidden #ui.versus .joy{display:none}
 .hp .chip{background:rgba(255,255,255,.82);transition:transform .7s .35s cubic-bezier(.3,0,.2,1)}
 .hp .bar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),rgba(0,0,0,.45) calc(10% - 1px) 10%)}
 .hp .num{margin-top:2px;font-size:12px;letter-spacing:.14em;color:var(--dim);font-variant-numeric:tabular-nums}
-.hp .low .fill{animation:lowp .5s infinite alternate}
+.hp.low .fill{animation:lowp .5s infinite alternate}
 @keyframes lowp{to{filter:brightness(1.6)}}
+#round{position:absolute;top:calc(max(10px,env(safe-area-inset-top)) + 31px);left:50%;transform:translateX(-50%);font-weight:700;font-size:clamp(10px,1.7dvh,15px);letter-spacing:.12em;white-space:nowrap;color:#fff;text-shadow:0 1px 4px #000}
+.hp .wins{display:flex;margin-inline-start:auto;gap:6px;align-self:center;padding:2px 4px}
+.hp.r .wins{margin-inline-start:0;margin-inline-end:auto;flex-direction:row-reverse}
+.wins i{height:10px;width:10px;transform:rotate(45deg);background:#071524;border:1px solid var(--c)}
+.wins .won{background:#ffdf71;box-shadow:0 0 9px #ffb628;border-color:white}
+#hud .hp .who{gap:5px;align-items:center}
+.hp .who b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:560px){#hud{--bw:36dvw}#hud .hp .who{font-size:12px}#hud .hp .who em{display:none}#hud .wins i{width:7px;height:7px}#hud .ban .bt{font-size:14dvw}#hud .ban button{padding:10px;font-size:13px}#hud .ban .bs{text-align:center;letter-spacing:.14em}}
 .hp.hit .bar{animation:hpshake .22s}
 @keyframes hpshake{25%{translate:-3px 0}75%{translate:3px 0}}
 
@@ -83,6 +91,7 @@ body.combatHidden #ui.versus .joy{display:none}
 @keyframes fl{0%{opacity:0;transform:translate(-50%,0) scale(.6)}15%{opacity:1;transform:translate(-50%,-14px) scale(1.2)}100%{opacity:0;transform:translate(-50%,-70px) scale(.9)}}
 .flash{position:absolute;inset:0;opacity:0;transition:opacity .25s;background:#fff}
 .ban{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;opacity:0;pointer-events:none;transition:opacity .5s;background:radial-gradient(ellipse at center,rgba(2,9,16,.55),rgba(2,9,16,.85))}
+body.roundEnded #ui.versus .joy,body.roundEnded #hud .act,body.roundEnded #bpm{visibility:hidden}
 .ban.on{opacity:1}.ban.on .bt{animation:bt .8s cubic-bezier(.2,1.2,.3,1)}
 .ban .bt{font-size:clamp(54px,16vh,150px);font-weight:700;letter-spacing:.14em;font-style:italic;line-height:1;text-shadow:0 0 40px var(--bc,#5fe3ff);color:#fff;transform:skewX(-8deg)}
 .ban .bs{font-size:clamp(14px,2.4vh,22px);letter-spacing:.3em;color:var(--dim);text-transform:uppercase}
@@ -106,6 +115,9 @@ body.combatHidden #ui.versus .joy{display:none}
 #bpm{position:absolute;top:clamp(52px,12dvh,96px);left:4%;width:clamp(130px,23dvw,260px);font:700 12px Rajdhani,sans-serif;letter-spacing:.1em;color:#80fff7;background:linear-gradient(110deg,#040d1eee,#151026af);padding:5px 9px;border-left:2px solid #39c5bb}
 #bpm.cpu{left:auto;right:4%}#bpm.hot{color:white;box-shadow:0 0 14px #e12885aa}
 #bpm i{height:5px;display:block;margin-top:3px;background:linear-gradient(90deg,#39c5bb,#7cf9ff,#e12885) left/var(--fill) 100% no-repeat;mask:repeating-linear-gradient(90deg,black 0 9%,transparent 9% 10%)}
+.act .awk span{letter-spacing:.12em}
+#hud .act.ultimate .sk:not(.basic):not(.guard) .nm{display:block;font-size:clamp(7px,1dvw,9px);color:#fff;letter-spacing:.04em}
+#hud .act.ultimate .sk:not(.basic):not(.guard) svg{top:43%;height:46%}
 .act .tools{display:flex;width:100%;gap:9px;align-items:center}
 .tools .awk{width:auto;flex:1;min-height:26px}
 .tools .dash,.tools .mine{min-height:32px;width:23%;pointer-events:auto;touch-action:none;cursor:pointer;transform:skewX(-12deg);border:1px solid var(--cy);background:#091726ee;color:#abf6ff;font:700 11px Rajdhani,sans-serif;letter-spacing:.08em}
@@ -123,14 +135,14 @@ export function createHud(cb = {}) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const root = document.createElement('div'); root.id = 'hud';
   root.innerHTML = `
-    <div class="hp l" id="hpl" style="--c:var(--p1)"><div class="who"><em>P1</em><b></b></div><div class="bar"><div class="chip"></div><div class="fill"></div></div><div class="num"></div></div>
-    <div class="hp r" id="hpr" style="--c:var(--p2)"><div class="who"><em>P2</em><b></b></div><div class="bar"><div class="chip"></div><div class="fill"></div></div><div class="num"></div></div>
+    <div class="hp l" id="hpl" style="--c:var(--p1)"><div class="who"><em>P1</em><b></b><span class="wins"><i></i><i></i></span></div><div class="bar"><div class="chip"></div><div class="fill"></div></div><div class="num"></div></div>
+    <div class="hp r" id="hpr" style="--c:var(--p2)"><div class="who"><em>P2</em><b></b><span class="wins"><i></i><i></i></span></div><div class="bar"><div class="chip"></div><div class="fill"></div></div><div class="num"></div></div>
     <div id="bpm" hidden><span></span><i></i></div>
     <div class="act" id="act">
       <div class="tools"><button class="awk" id="awk" aria-label="Awakening"><div class="f"></div><div class="tk"></div><span>Awakening</span></button><button class="dash" aria-label="Dash">DASH · Q</button><button class="mine" aria-label="Plant mine">MINE · M</button></div>
       <div class="row" id="row"></div>
     </div>
-    <button class="mn" id="mn" aria-label="Menu">Menu</button>
+    <div id="round"></div><button class="mn" id="mn" aria-label="Menu">Menu</button>
     <div class="flash" id="flash"></div>
     <div class="ban" id="ban"><div class="bt"></div><div class="bs"></div><div class="ba"></div></div>`;
   document.body.appendChild(root);
@@ -184,14 +196,22 @@ export function createHud(cb = {}) {
     /** p1/p2: {id,name,epithet,color}; skills: the local player's skill list */
     setup(p1, p2, skills) {
       for (const [k, p] of [['p1', p1], ['p2', p2]]) { hp[k].name.textContent = p.name; hp[k].el.style.setProperty('--c', k === 'p1' ? 'var(--p1)' : 'var(--p2)'); hp[k].last = 1; this.setHP(k, 1, 1, true); }
-      this.awakenKey=p1.id==='miku'?'G':'F';this.setMine(0); build(skills); this.setAwaken(0, 'charging'); this.clearBanner();
+      S.required=p1.required;this.awakenKey=p1.id==='miku'?'G':'F';this.setMine(0); this.setSkills(skills,false); this.setAwaken(0, 'charging'); this.clearBanner();
+    },
+    round(number,wins){
+      $('#round').textContent=number===3?'FINAL':'ROUND '+number;
+      for(const side of ['p1','p2']){
+        const row=hp[side].el.querySelector('.wins');
+        row.setAttribute('aria-label',wins[side]+' rounds won');
+        [...row.children].forEach((pip,i)=>pip.classList.toggle('won',i<wins[side]));
+      }
     },
     show(on) { document.body.classList.toggle('combatHidden',!on); root.classList.toggle('on', !!on); },
     dash(seconds){
       const label=seconds>0?seconds.toFixed(1):'DASH · Q';
       if(dash.textContent!==label){dash.textContent=label;dash.disabled=seconds>0;}
     },
-    setSkills:build,
+    setSkills(skills,active){$('#act').classList.toggle('ultimate',active);build(skills);},
     bpm(f){
       const box=$('#bpm');
       box.hidden=!f;
@@ -210,6 +230,7 @@ export function createHud(cb = {}) {
     },
     setHP(side, cur, max, silent) {
       const h = hp[side], f = Math.max(0, cur / max);
+      if(!silent && h.last===f)return;
       h.fill.style.transform = `scaleX(${f})`; h.chip.style.transform = `scaleX(${f < h.last || silent ? Math.max(f, silent ? f : h.last) : f})`;
       if (silent) h.chip.style.transform = `scaleX(${f})`; else requestAnimationFrame(() => { h.chip.style.transform = `scaleX(${f})`; });
       h.num.textContent = `${Math.ceil(Math.max(0, cur)).toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`;
@@ -217,11 +238,13 @@ export function createHud(cb = {}) {
       if (!silent && f < h.last) { h.el.classList.remove('hit'); void h.el.offsetWidth; h.el.classList.add('hit'); }
       h.last = f;
     },
-    setAwaken(frac, mode) {
+    setAwaken(frac, mode, remaining=0) {
       awkF.style.transform = `scaleX(${Math.min(1, Math.max(0, frac))})`;
-      if (mode !== awkMode) {
+      const points=Math.floor(frac*S.required);
+      if (mode !== awkMode || (mode==='charging' && S.points!==points) || (mode==='active' && Math.ceil(remaining)!==S.seconds)) {
+        S.points=points;S.seconds=Math.ceil(remaining);
         awkMode = mode; awk.classList.toggle('ready', mode === 'ready'); awk.classList.toggle('active', mode === 'active');
-        awkS.textContent = mode === 'ready' ? 'Awaken · '+this.awakenKey : mode === 'active' ? 'Awakened' : 'Awakening';
+        awkS.textContent = mode === 'ready' ? 'Awaken · '+this.awakenKey : mode === 'active' ? 'Awakened · '+S.seconds+'s' : 'ULT · '+points+'/'+S.required;
       }
     },
     /** per frame: [{rem,total,hold}] */
@@ -243,13 +266,14 @@ export function createHud(cb = {}) {
       const f = $('#flash'); f.style.background = color; f.style.transition = 'none'; f.style.opacity = a * 0.55; void f.offsetWidth; f.style.transition = 'opacity .35s'; f.style.opacity = 0;
     },
     banner(title, sub, actions = [], color) {
+      document.body.classList.add('roundEnded');
       const b = $('#ban'); b.style.setProperty('--bc', color || '#5fe3ff');
       b.querySelector('.bt').textContent = title; b.querySelector('.bs').textContent = sub || '';
       const a = b.querySelector('.ba'); a.innerHTML = '';
       actions.forEach(x => { const btn = document.createElement('button'); btn.textContent = x.label; btn.addEventListener('click', x.run); a.appendChild(btn); });
       b.classList.remove('on'); void b.offsetWidth; b.classList.add('on'); b.style.pointerEvents = actions.length ? 'auto' : 'none';
     },
-    clearBanner() { const b = $('#ban'); b.classList.remove('on'); b.style.pointerEvents = 'none'; },
+    clearBanner() { document.body.classList.remove('roundEnded');const b = $('#ban');b.querySelector('.ba').replaceChildren(); b.classList.remove('on'); b.style.pointerEvents = 'none'; },
   };
   return api;
 }

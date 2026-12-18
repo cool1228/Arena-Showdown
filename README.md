@@ -30,9 +30,30 @@ G also guards unless Miku has a full Awakening meter. A guard covers the front a
 | 3 | Instant Transmission | Hyperspace Gate |
 | 4 | Spirit Bomb | Mode: Serious Punch |
 
+## Best of three
+
+Win two rounds to take the match. A gold diamond marks each win. A KO ends the round and triggers slow motion. The next round restores both fighters at the starting positions with full health. Unused Ultimate points carry over. An active transformation ends with zero points. Skill cooldowns, temporary effects and BPM stacks reset. Rematch starts at 0–0 with empty meters.
+
+| Fighter | Max HP | Points needed | Awakening |
+| --- | ---: | ---: | --- |
+| Son Goku | 45,600 | 100 | Kaioken |
+| Cosmic Garou | 42,300 | 100 | Cosmic Awakening |
+| Hatsune Miku | 30,000 | 140 | Virtual Diva |
+
+A hit awards the attacker 34 points times the fraction of the defender’s maximum HP removed. The defender earns 30 times the same fraction. Damage beyond a KO, blocked hits and idle time earn nothing. For example, a round where you win with 20% health remaining gives you 58 points and your rival 57.2. Charge pauses during Awakening.
+
+Press **F** at full charge or tap the meter while grounded and free to act. Each Awakening lasts 24 seconds of game time. The active bar counts down seconds. All four slots start ready and return to the base moves when time runs out.
+
+| Slot | Kaioken | Cosmic Awakening |
+| --- | --- | --- |
+| 1 | Kaioken x20 Assault rushes up to nine metres, chains teleport punches and slams the target. | Nuclear Fission Strike rewards a direct hit with a stronger blast. |
+| 2 | Kaioken Kamehameha intercepts energy shots and breaks guard. | Hyperspace Gate drops Garou above the target for Gravity Knuckle. |
+| 3 | Meteor Combination requires a close grab. Follow-up punches and kicks lead into an aerial energy blast. | Mode: Saitama — Serious Punch counters melee during the opening stance. Without a counter, the shockwave still fires at lower power. |
+| 4 | Spirit Bomb raises Goku and grows a giant sphere before throwing it. The original damage falloff applies. | Gamma Ray Burst charges a singularity and fires a guard-breaking beam across the arena. |
+
 ## Hatsune Miku
 
-Miku has 10,000 HP and walks at 6.15 metres per second without a sprint modifier. Goku walks at 2.9 and Garou moves at 4.1. Cancel any basic strike into a special. Queue up to three more specials in any order while the first plays. Try **1 → 2 → 3 → 4** to close from range, carry the target, launch and bounce for five BPM.
+Miku has 30,000 HP and walks at 6.15 metres per second without a sprint modifier. Goku walks at 2.9 and Garou moves at 4.1. Cancel any basic strike into a special. Queue up to three more specials in any order while the first plays. Try **1 → 2 → 3 → 4** to close from range, carry the target, launch and bounce for five BPM.
 
 | Slot | Move | Cooldown | Effect |
 | --- | --- | --- | --- |
@@ -49,7 +70,7 @@ The supplied character is in `assets/miku.glb`. The separate `assets/encore-staf
 
 Press G at full meter while grounded and free to act. The opening 2.8 seconds protect Miku, pause regular combat and push nearby rivals away at the 1.9-second downbeat. Movement and the four Ultimate buttons return together. Reduced motion keeps the gameplay camera and disables the lens split and shake.
 
-The set lasts 15 seconds of simulation time. Every fourth connected basic attack adds a soundwave burst. The BPM passive stays independent. The set uses the existing 1.3× Awakening damage and 1.6× cooldown rates, with BPM scaling still applied to damage. The cooldowns below are nominal values before those modifiers.
+The set lasts 24 seconds of simulation time. Every fourth connected basic attack adds a soundwave burst. The BPM passive stays independent. The set uses the existing 1.3× Awakening damage and 1.6× cooldown rates, with BPM scaling still applied to damage. The cooldowns below are nominal values before those modifiers.
 
 | Slot | Ultimate | Base cooldown | Timing and targeting |
 | --- | --- | --- | --- |
@@ -60,11 +81,11 @@ The set lasts 15 seconds of simulation time. Every fourth connected basic attack
 
 The finisher samples the microphone and opponent's spine after both rigs update. The same finite ray drives the cylinder, wavefronts and damage checks. Ground impacts use the actual platform mesh. The scorch below a target is visual only.
 
-The new modules are `src/dash.js` for the shared impulse, `src/stage.js` for the camera and concert effects, and `src/ultimate.js` for move timing and targeting.
+Goku and Garou’s Ultimate actions are in `src/awakenedMoves.js` and their aura shaders are in `src/awakeningFx.js`. Other modules include `src/dash.js` for the shared impulse, `src/stage.js` for the camera and concert effects, and `src/ultimate.js` for move timing and targeting.
 
 ## Build and check
 
-Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py`, `python3 test/miku.py` and `python3 test/diva.py`. The test uses the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. It does not benchmark frame rate.
+Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py`, `python3 test/miku.py`, `python3 test/diva.py` and `python3 test/match.py`. The tests use the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. These checks do not benchmark frame rate.
 
 ## Reuse the effects
 

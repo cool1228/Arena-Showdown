@@ -754,7 +754,19 @@ function playShot(t) {
   const m = 0.3;                                           // look ahead of the fighter, nudged toward the opponent
   _tgt.look.set(p1.anchor.x + f.x * 1.22 + (p2.anchor.x - p1.anchor.x) * m + right.x * 0.2, 1.3, p1.anchor.y + f.z * 1.22 + (p2.anchor.y - p1.anchor.y) * m + right.z * 0.2);
   if(beam)_tgt.look.y+=(rigs.miku.air||0)*.53;
-  _tgt.fov = narrow ? 64 : 50; return _tgt;
+  _tgt.fov = narrow ? 64 : 50;
+  if(combat?.F.goku.flyingBomb){
+    const rise=THREE.MathUtils.smoothstep(rigs.goku.air,0,2.28);
+    _tgt.look.y+=3.22*rise;
+    _tgt.pos.y+=2.8*rise;
+    _tgt.fov+=14*rise;
+  }else if(combat?.F.garou.gravityDive || combat?.F.goku.meteorGrab){
+    const lift=Math.max(p1.air,p2.air);
+    _tgt.look.y+=lift*.57;
+    _tgt.pos.y+=lift*.52;
+    _tgt.fov+=lift*3.8;
+  }
+  return _tgt;
 }
 /** Character-select portrait: the highlighted fighter turns to face this camera. */
 const SEL_SHOT = { miku:{lookY:1.04,off:[0,3.48],fov:32},goku: { lookY: 1.18, off: [0.9, 3.6], fov: 30 }, garou: { lookY: 1.28, off: [1.0, 3.9], fov: 30 } };
@@ -808,7 +820,7 @@ const game = { stage: Q.get('screen') === 'select' || (!SHOT) ? 'select' : 'vers
 const fighters = { miku:mikuC,goku: gokuC, garou: garouC };
 
 /** Reset both fighters for a match: P1 near the camera side, P2 across the platform, facing each other. */
-function startPlay() {
+function startPlay(nextRound=false) {
   const a = rigs[game.p1], b = rigs[game.p2];
   a.anchor.set(0, 3.45); b.anchor.set(0, -3.45);
   a.yaw = a.targetYaw = Math.PI; b.yaw = b.targetYaw = 0;
@@ -817,7 +829,8 @@ function startPlay() {
   gtao.enabled=bokeh.enabled=false;
   fx.music.reset();fx.stage.reset();
   staff.visible=[game.p1,game.p2].includes('miku');
-  combat.start(game.p1, game.p2);
+  Object.assign(camFx,{s:0,f:0,side:0,back:0,drag:0});camFx.push.set(0,0,0);
+  combat.start(game.p1, game.p2,nextRound);
   camState.snap = 'versus';
 }
 function goHome() {
@@ -873,6 +886,7 @@ const hud = createHud({
 combat = createCombat({
   camera,platform:arenaMeshes.base_Main_Base_0,
   scene, rigs, fx, hud, keys, walkable, platformHeightAt, camFwd, faceTo, wrapAngle, project, camFx, readInput,
+  onNextRound:()=>startPlay(true),
   onMatchEnd: what => { if (what === 'rematch') { startPlay(); } else ui.onVersusBack(); },
 });
 update(1.0, 0);

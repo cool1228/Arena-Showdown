@@ -35,6 +35,7 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
     const y=f.r.yaw, dir=new Vector2(Math.sin(y),Math.cos(y));
     const forward=new Vector3(dir.x,0,dir.y);
     const beams=[];
+    if(slot===0)f.act.projectiles=beams;
     let scored=false, caught=false, count=0;
     const origin=new Vector3();
     play(f,clip,{speed:f.r.rt.dur(clip)/duration[slot],fade:.065});
