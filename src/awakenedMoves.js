@@ -79,7 +79,7 @@ export function awakenedMoves({audio,fx,camera,camFx,state,hit,play,snapFace,opp
       audio.warp();yield .066;
       if(!strike(f,o,345))return;
       if(!o.adult){o.air=.19*(i+1);o.vy=2.6;}
-      fx.slash(chest(o),f.r.yaw,crimson,i%2?-1:1);yield .064;
+      yield .064;
     }
     if(o.dead)return;
     play(f,'OverhandThrow',{speed:2.6,fade:.04});yield .16;
@@ -100,7 +100,6 @@ export function awakenedMoves({audio,fx,camera,camFx,state,hit,play,snapFace,opp
       else setSpec(f,()=>({Spine:[-21,24,0],RightUpLeg:[-103,0,-15],RightLeg:[13,0,0],RightFoot:[18,0,0]}),1,29);
       audio.whoosh(1.8);yield .12;
       if(!strike(f,o,405,{stun:.49}))return;
-      fx.slash(chest(o),f.r.yaw,crimson,i%2?-1:1);
       clearSpec(f,18);yield .095;
     }
     if(o.dead)return;

@@ -49,6 +49,7 @@ export function advanceDash(f,x,z,dt,{moveBy,groundAt,fx,audio,cancelAct,walkabl
     f.inv=Math.max(.105,f.inv); f.wantBasic=0;
     audio.dash();
     const base=f.r.c.wrap.position.clone().setY(groundAt(f)+.08);
+    fx.thrust(base.clone().setY(base.y+.58),base.clone().set(-f.evade.x,.04,-f.evade.z).normalize(),f.def.aura,2.45);
     fx.groundBurst(base,18,3.8,f.def.aura,.35,.1);
     fx.ring(base.clone().setY(base.y+.58),base.clone().set(f.evade.x,0,f.evade.z),f.def.aura,.08,.97,.23,{alpha:.55});
   }

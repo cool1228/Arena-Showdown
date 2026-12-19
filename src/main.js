@@ -1,3 +1,4 @@
+import {bodyMotion,resetSmear,finishSwing} from './motion.js';
 import {resetPointers} from './pointers.js';
 import {baseHunter,hunterModel,hunterVisuals,hunterShot} from './hunterRig.js';
 import {createStage,directIntro} from './stage.js';
@@ -44,7 +45,7 @@ const barFill = document.querySelector('#bar i');
    ────────────────────────────────────────────────────────────── */
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
 const mobile = matchMedia("(any-pointer: coarse)").matches;
-const PR = Math.min(window.devicePixelRatio || 1, Q.has('dpr') ? +Q.get('dpr') : mobile?1.5:2);
+const PR = Math.min(window.devicePixelRatio || 1,2,Q.has('dpr') ? +Q.get('dpr') : 2);
 renderer.setPixelRatio(PR);
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -68,6 +69,20 @@ const progress = {};
 const setProgress = (k, f) => { progress[k] = f; const v = Object.values(progress); barFill.style.width = (100 * v.reduce((a, b) => a + b, 0) / 7) + '%'; };
 const loader = new GLTFLoader(manager);
 const load = (key, url) => {
+  const tag=document.getElementById('model-'+url.split('/').pop());
+  if(tag){
+    const data=tag.textContent;tag.remove();
+    let bytes;
+    if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(data);
+    else{
+      bytes=new Uint8Array(data.length/4*3-(data.endsWith('==')?2:data.endsWith('=')?1:0));
+      for(let i=0,k=0;i<data.length;i+=65536){
+        const block=atob(data.slice(i,i+65536));
+        for(let j=0;j<block.length;j++)bytes[k++]=block.charCodeAt(j);
+      }
+    }
+    return loader.parseAsync(bytes.buffer,'').then(g=>{setProgress(key,1);return g;});
+  }
   if (window.__ASSETS_B64) {                          // hosted preview serves the models as base64 text
     return fetch(url + '.txt').then(r => r.text()).then(t => {
       const bin = atob(t), u = new Uint8Array(bin.length);
@@ -78,7 +93,12 @@ const load = (key, url) => {
   return new Promise((res, rej) => loader.load(url, g => { setProgress(key, 1); res(g); }, e => e.total && setProgress(key, e.loaded / e.total), rej));
 };
 
-const loadJSON = url => fetch(window.__ASSETS_B64 ? url + '.txt' : url).then(r => r.json());
+const loadJSON = async url => {
+  const tag=document.getElementById('animation-data');
+  if(tag){tag.remove();return JSON.parse(tag.textContent);}
+  const response=await fetch(window.__ASSETS_B64?url+'.txt':url);
+  return response.json();
+};
 const [animData, arenaGLTF, gokuGLTF, idolGLTF, staffGLTF, garouGLTF, gonGLTF, baseGLTF] = await Promise.all([
   loadJSON('./assets/anims.json'),
   load('arena', './assets/arena.glb'),
@@ -520,6 +540,9 @@ function stepRigs(t, dt) {
     r.yaw += wrapAngle(r.targetYaw - r.yaw) * (1 - Math.exp(-dt * (r.speed > 0.2 ? 17 : 11)));
     r.moveW += ((r.speed > 0.15 ? 1 : 0) - r.moveW) * (1 - Math.exp(-dt * 14));
     r.phase += dt * (Math.min(2.6,r.speed / (id==='goku'?2.54:2.4))) * Math.PI * 2;     // stride length ≈ 1.55 m per full cycle
+    const fighterState=play?combat.F[id]:null;
+    if(c!==adultC)c.wrap.scale.setScalar(c.scale);
+    resetSmear(c.bones.LeftForeArm);resetSmear(c.bones.RightForeArm);
     applyRig(r);
     r.pose.setFacing(r.yaw);
     const k = Math.min(1, r.speed / r.speedMax);
@@ -528,8 +551,9 @@ function stepRigs(t, dt) {
       const fighter=play?combat.F.miku:null;
       performer.pose(t,dt,fighter);
       if(play)combat.overlay(id);
+      bodyMotion(r,fighterState,dt);
       c.wrap.updateMatrixWorld(true);
-      c.wrap.position.y+=ground+r.sole-footMin(c)+(r.air||0);
+      c.wrap.position.y+=ground+r.sole*c.wrap.scale.y/c.scale-footMin(c)+(r.air||0);
       if(play && r.lying){c.wrap.updateMatrixWorld(true);c.wrap.position.y+=ground+.1-bodyMin(c);}
       performer.finish(t,dt,fighter,ground);
       fx.stage.update(fighter,dt,ground);
@@ -549,12 +573,14 @@ function stepRigs(t, dt) {
         }
       }
       if (play) combat.overlay(id);
+      bodyMotion(r,fighterState,dt);
       c.wrap.updateMatrixWorld(true);
-      c.wrap.position.y += ground + r.sole*c.wrap.scale.x/c.scale - footMin(c) + (r.air || 0);          // plant the lowest foot on the platform every frame (no float / clip)
+      c.wrap.position.y += ground + r.sole*c.wrap.scale.y/c.scale - footMin(c) + (r.air || 0);          // plant the lowest foot on the platform every frame (no float / clip)
     } else {
       const idle = { ...ALL0(), ...garouSpec(t) }, flo = garouFloatSpec(r.phase * 0.5, Math.max(k, 0.15) * r.moveW, t);
       r.pose.apply(mixSpec(idle, flo, r.moveW));
       if (play) combat.overlay(id);
+      bodyMotion(r,fighterState,dt);
       r.lift += ((r.speed > 0.15 ? 0.11 : 0) - r.lift) * (1 - Math.exp(-dt * 4.5));
       c.wrap.position.y = ground + r.baseY + r.lift + Math.sin(t * 2.3) * 0.016 * (r.lift / 0.11) + (r.air || 0);
     }
@@ -565,6 +591,7 @@ function stepRigs(t, dt) {
       if(id==='miku')staff.visible=c.wrap.visible;
     }
     if(id==='gon')hunterFx.update(play?combat.F.gon:null,t,ground);
+    if(play)finishSwing(fighterState);
     if (QA_CLIP && (play || SHOT)) { r.rt.apply(QA_CLIP, QA_CT, 1, { loop: false }); c.wrap.updateMatrixWorld(true); }
     c.wrap.updateMatrixWorld(true);
   }
@@ -718,9 +745,10 @@ gtao.output = GTAOPass.OUTPUT.Default;
 gtao.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 16, distanceFallOff: 1.0, screenSpaceRadius: false });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 16 });
 gtao.blendIntensity = 0.9;
-composer.addPass(gtao);
+if(!mobile)composer.addPass(gtao);
 const bokeh = new BokehPass(scene, camera, { focus: 7.2, aperture: 0.00013, maxblur: 0.016 });
-composer.addPass(bokeh);
+if(!mobile)composer.addPass(bokeh);
+if(mobile)gtao.enabled=bokeh.enabled=false;
 // particles and haze are pure atmosphere – keep them out of the AO normal pass and the DoF depth pass
 for (const pass of [gtao, bokeh]) { const r = pass.render.bind(pass); pass.render = (...a) => { embers.visible = false; haze.visible = false; fx.root.visible = false; r(...a); embers.visible = true; haze.visible = true; fx.root.visible = true; }; }
 
@@ -739,7 +767,11 @@ composer.addPass(new ShaderPass({
       gl_FragColor=pixel;
     }`
 }));
-const bloom = new UnrealBloomPass(new THREE.Vector2(W(), H()), 0.48, 0.29, 1.16);
+const bloom = new UnrealBloomPass(new THREE.Vector2(W(), H()), 0.63, 0.105, 1.24);
+if(mobile){
+  const resizeBloom=bloom.setSize.bind(bloom);
+  bloom.setSize=(w,h)=>resizeBloom(Math.ceil(w*.62),Math.ceil(h*.62));
+}
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -779,7 +811,7 @@ const grade=new ShaderPass(GradeShader);
 grade.uniforms.bass.value=ripple;
 grade.uniforms.uTime=timeU;
 composer.addPass(grade);
-composer.addPass(new SMAAPass(W() * PR, H() * PR));
+if(!mobile)composer.addPass(new SMAAPass(W() * PR, H() * PR));
 
 /* ──────────────────────────────────────────────────────────────
    CAMERA – 3/4 fighting-game framing with a very slow cinematic drift
@@ -886,7 +918,7 @@ function startPlay(nextRound=false) {
   const a = rigs[game.p1], b = rigs[game.p2];
   a.anchor.set(0, 3.45); b.anchor.set(0, -3.45);
   a.yaw = a.targetYaw = Math.PI; b.yaw = b.targetYaw = 0;
-  for (const r of [a, b]) { r.speed = 0; r.moveW = 0; r.lift = 0; r.phase = 0; }
+  for (const r of [a, b]) { r.motion=null;r.speed = 0; r.moveW = 0; r.lift = 0; r.phase = 0; }
   camFwd.set(0, 0, -1);
   gtao.enabled=bokeh.enabled=false;
   fx.music.reset();fx.stage.reset();hunterFx.reset();
@@ -896,9 +928,9 @@ function startPlay(nextRound=false) {
   camState.snap = 'versus';
 }
 function goHome() {
-  gtao.enabled=bokeh.enabled=true;
+  gtao.enabled=bokeh.enabled=!mobile;
   combat.stop();fx.music.reset();fx.stage.reset();hunterFx.reset();
-  for (const id of Object.keys(rigs)) { const r = rigs[id]; r.anchor.copy(HOMES[id]); r.speed = 0; r.moveW = 0; r.lift = 0; r.yaw = r.targetYaw = faceTo(r, 0, 0); }
+  for (const id of Object.keys(rigs)) { const r = rigs[id]; r.anchor.copy(HOMES[id]); r.motion=null;r.speed = 0; r.moveW = 0; r.lift = 0; r.yaw = r.targetYaw = faceTo(r, 0, 0); }
 }
 
 /** Renders a head-and-shoulders thumbnail of each model on a neutral backdrop (used for roster tiles). */
@@ -1006,16 +1038,22 @@ let curPR = PR, acc = 0, nAcc = 0, adaptCooldown = 0;
 function adapt(rawDt) {
   if (SHOT || !ready || revealT < 1) return;
   acc += rawDt; nAcc++; adaptCooldown -= rawDt;
-  if (nAcc >= 90) {
+  if (nAcc >= 45) {
     const avg = acc / nAcc; acc = 0; nAcc = 0;
-    if (avg > 1 / 40 && curPR > 1 && adaptCooldown <= 0) {
-      curPR = Math.max(1, curPR - 0.5); adaptCooldown = 3;
-      renderer.setPixelRatio(curPR); composer.setPixelRatio(curPR); onResize();
+    if (avg > 1/53 && curPR > (mobile?.75:1) && adaptCooldown<=0) {
+      curPR=Math.max(mobile?.75:1,curPR-.25);adaptCooldown=1.15;
+      renderer.setPixelRatio(curPR);onResize();
     }
   }
 }
-let presim = false;
-function frame() {
+let presim=false,lastFrame;
+function frame(now){
+  // Cap high-refresh displays without advancing combat on skipped callbacks.
+  if(!SHOT && Number.isFinite(now)){
+    const step=1000/60;
+    if(lastFrame!=null && now-lastFrame<step-.65){requestAnimationFrame(frame);return;}
+    lastFrame=lastFrame==null || now-lastFrame>step*1.55?now:lastFrame+step;
+  }
   if (SHOT && !presim) { presim = true; const N = Q.has('n') ? +Q.get('n') : 150; for (let i = 0; i < N; i++) { camState.snap = false; update(SHOT_T - (N - i) / 30, 1 / 30); } camState.snap = 'versus'; }
   const rawDt = clock.getDelta(); adapt(rawDt);
   const dt = Math.min(rawDt, 0.05);
@@ -1034,8 +1072,8 @@ function frame() {
 function onResize() {
   renderer.setSize(W(), H(), false);
   composer.setPixelRatio(curPR); composer.setSize(W(), H());
-  gtao.setSize(W() * curPR, H() * curPR); bokeh.setSize(W() * curPR, H() * curPR);
-  GradeShader.uniforms.uRes.value.set(W() * curPR, H() * curPR);
+  // EffectComposer resizes only the passes in use on this device.
+  grade.uniforms.uRes.value.set(W() * curPR, H() * curPR);
   embers.material.uniforms.uPx.value = curPR * H();
 }
 window.addEventListener('resize', onResize);

@@ -1,3 +1,4 @@
+import {contact as swingContact} from './motion.js';
 import * as T from 'three';
 import {mint,pink,scale,stack} from './idol.js';
 import {concertEffects} from './stage.js';
@@ -82,7 +83,7 @@ export function ultimateKit({camera,platform,fx,state,audio,camFx,play,oppOf,gro
       audio.warp();play(f,i%2?'Sword_Regular_A':'Sword_Regular_B',{speed:3,fade:.045});
       const p=torso(o),from=base(f).addScaledVector(up,1+f.air);
       show.scatter(from,false,p.clone().sub(from));
-      fx.slash(p,f.r.yaw,i%2?rose:cyan,i%2?1:-1);
+      swingContact(f,fx,i%2?rose:cyan,i%2?1:-1);
       fx.ring(from,p.clone().sub(from).normalize(),i%2?cyan:rose,.09,1.26,.16,{alpha:.42});
       for(let j=0;j<4;j++){
         const v=p.clone().sub(from).multiplyScalar(9);
@@ -92,6 +93,7 @@ export function ultimateKit({camera,platform,fx,state,audio,camFx,play,oppOf,gro
       for(let t=0;t<.115;t+=f.dt){f.beatPose={slot:4,u:t/.115};yield 0;}
     }
     f.beatPose={slot:3,u:.4};play(f,'OverhandThrow',{speed:2,fade:.04});yield .11;
+    swingContact(f,fx,cyan,1,true);
     strike(f,o,905,{kind:'slam',kb:2,breakGuard:true});
     audio.boom();camFx.shake(.51);fx.ring(base(o),up,rose,.14,3,.43);
     const h=f.air;
@@ -118,7 +120,7 @@ export function ultimateKit({camera,platform,fx,state,audio,camFx,play,oppOf,gro
       const next=start.clone().lerp(end,ease(u,0,.63)).sub(f.r.anchor);
       moveBy(f,next.x,next.y);f.beatPose={slot:1,u};
       if(n<6 && u>=n*.147){
-        fx.slash(torso(o),f.r.yaw,n%2?rose:cyan,n%2?-1:1);
+        swingContact(f,fx,n%2?rose:cyan,n%2?-1:1);
         strike(f,o,276,{stun:.38,color:rose});
         audio.whoosh(2);n++;
       }

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.js --bundle --format=esm --minify --target=es2022 --outfile=dist/main.js --legal-comments=none",
+    "build": "esbuild src/main.js --bundle --format=esm --minify --target=es2022 --outfile=dist/main.js --legal-comments=none && node tools/standalone.mjs",
     "serve": "python3 -m http.server 8080"
   },
   "dependencies": { "three": "0.170.0" },

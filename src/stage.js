@@ -209,7 +209,13 @@ export function directIntro(shot,f){
   shot.pos.lerp(normal,back);shot.look.lerp(look,back);shot.fov=T.MathUtils.lerp(shot.fov,lens,back);
 }
 
-const shell=new T.SphereGeometry(1,72,32,0,tau,0,Math.PI/2);
+// Fluted concert canopy with alternating raised ribs.
+const shell=new T.PlaneGeometry(1,1,96,16);
+for(let i=0;i<shell.attributes.uv.count;i++){
+  const u=shell.attributes.uv.getX(i),v=shell.attributes.uv.getY(i);
+  const angle=u*tau,rad=(1-v**3)**.62*(.973+.027*Math.cos(24*angle));
+  shell.attributes.position.setXYZ(i,rad*Math.cos(angle),v,rad*Math.sin(angle));
+}
 const screen=new T.PlaneGeometry(2,2);
 const concert=`
  float band=uv2.y*19.+clock*2.;

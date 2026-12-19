@@ -2,6 +2,12 @@
 
 This edition uses the arena, characters, Quaternius animation library, retargeter, combat engine and selection UI supplied in the replacement archive. It runs as a static Three.js r170 site. All models, animations and fonts load locally. The archive's Web Audio synthesizer handles combat sounds.
 
+## Standalone build
+
+`dist/Arena-Showdown.html` embeds the minified Three.js game, all seven GLBs, animation data and local fonts. Serve that file on its own as `text/html`. No CDN or runtime plugins are required. For Safari, open the hosted HTML in the browser. The iOS Files preview may restrict WebGL or scripts.
+
+`npm run build` produces both the ordinary site bundle and the portable HTML. Run `python3 test/style.py` against the local server below to check that the standalone page makes no secondary HTTP requests, and that the four fighters' attack poses, smears and effects agree on the impact frame.
+
 ## Play
 
 Run `python3 -m http.server 8080` inside this folder, then visit http://localhost:8080. The compiled `dist/main.js` is included. A browser cannot load the models directly over file://.
@@ -121,7 +127,7 @@ const time = { value: 0 };
 const fx = createFX(scene, time);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(renderer.getSize(new THREE.Vector2()), .48, .29, 1.16));
+composer.addPass(new UnrealBloomPass(renderer.getSize(new THREE.Vector2()), .63, .105, 1.24));
 composer.addPass(new OutputPass());
 
 const blue = new THREE.Color(0x39aaff).multiplyScalar(2);
@@ -140,7 +146,9 @@ function draw(dt) {
 
 Pass seconds to `draw` once per frame. Resize the composer with the renderer. Use `fx.beam({edge:0x2f9bff,radius:.5,len:26})`, call the returned handle's `set(origin, direction)` before each update and `kill()` at the end of the attack. For a charge, use `fx.orb({edge:0x2f9bff})` and update its `pos` and `radius`. Call `fx.clear()` between matches. The game adds an HDR highlight compression pass before bloom to preserve color during overlapping attacks.
 
-- `energy.js` contains simplex noise, the scrolling surface shaders, easing and the velocity-oriented particle material.
+- `energy.js` deforms shared ribbon geometry with 3D noise and shades ink and emissive layers. Projected velocity controls the tapered particle streaks.
+- `motion.js` maps the attack generator's contact event onto anticipation, snap and recovery. The 15/20/65 envelope is normalized around existing hit timing. Character, staff and rod transforms update before the slash is placed. Hit-stop retains the impact pose.
+- The renderer caps display updates at 60 Hz, starts at up to 2× pixel ratio and reduces resolution under load. Touch devices use smaller bloom targets and skip ambient occlusion, depth of field and SMAA. Actual frame rate depends on hardware, browser and power settings.
 - `combat.js` owns hit detection, 30–50 ms hit-stop, charge and release, guard, counters and recovery. `mine.js` tracks placement, arming and expiration.
 - `main.js` owns camera damping, pose updates, lighting and composition. Reduced motion disables combat camera shake and FOV kicks.
 - `retarget.js` maps the included motion library to each rig. See `assets/ANIMATION_CREDITS_UAL1.txt` for Quaternius credits and `assets/fonts/LICENSE` for Rajdhani.

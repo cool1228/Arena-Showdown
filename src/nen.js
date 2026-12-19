@@ -1,3 +1,4 @@
+import {contact,prepareSwing} from './motion.js';
 import * as T from 'three';
 import {outExpo,noise} from './energy.js';
 
@@ -72,6 +73,7 @@ export function nenKit({fx,camera,hit,moveBy,groundAt,play,camFx,audio,onCancel,
     const o=start(f,'Punch_Cross',.43);
     const final=f.adult && f.act.skillIdx===3;
     const wind=final?1.35:f.adult?.64:.39;
+    prepareSwing(f,wind+.125);
     const c=f.adult?white:gold;
     const orb=fx.orb({edge:f.adult?0x22162c:0xff9e06});
     onCancel(f,()=>orb.kill());audio.charge(wind);
@@ -84,10 +86,11 @@ export function nenKit({fx,camera,hit,moveBy,groundAt,play,camFx,audio,onCancel,
       yield 0;
     }
     orb.kill();snapFace(f);play(f,'Punch_Cross',{speed:2.05,fade:.022});
+    prepareSwing(f,.125);
     yield* stepIn(f,o,f.adult?4:1.35,.125);
     const dir=facing(f),p=floor(f).addScaledVector(dir,1.25);
     const radius=final?8.5:f.adult?6.2:1.65;
-    boom(p,radius,c);
+    contact(f,fx,c,1,true);boom(p,radius,c);
     if(f.adult){
       audio.drop();fx.ring(p,dir,c,.17,radius,.6);fx.ring(p,up,c,.15,radius*1.4,.81);
       fx.sprite(p,c,final?12:6,.38);
@@ -100,6 +103,7 @@ export function nenKit({fx,camera,hit,moveBy,groundAt,play,camFx,audio,onCancel,
   }
   function* scissors(f){
     const o=start(f,'Sword_Regular_B',2.38);
+    prepareSwing(f,.24);
     const blade=fx.beam({edge:0xffc21a,radius:.112,len:1.84});
     onCancel(f,()=>blade.kill());audio.whoosh(2);
     yield* stepIn(f,o,4.35,.145);
@@ -108,7 +112,7 @@ export function nenKit({fx,camera,hit,moveBy,groundAt,play,camFx,audio,onCancel,
       blade.set(point(f,'RightHand'),axis);
       blade.alpha=Math.sin(Math.PI*t/.22);
       if(t<=.095 && t+f.dt>.095){
-        fx.slash(point(f),f.r.yaw,gold);
+        contact(f,fx,gold,1);
         if(dist(f,o)<2.85 && o.air<2.8)connect(f,o,895,{breakGuard:true,kind:'launch',up:5.1,juggle:true,kb:.16});
       }
       yield 0;
@@ -162,7 +166,6 @@ export function nenKit({fx,camera,hit,moveBy,groundAt,play,camFx,audio,onCancel,
       play(f,i%2?'Punch_Jab':'Punch_Cross',{speed:3.6,fade:.02});
       yield .06;
       if(dist(f,o)>3.8 || !connect(f,o,i===9?1420:325,{kind:i===9?'launch':'light',kb:i===9?7:0,up:i===9?6:0,stun:.39,hs:.031}))break;
-      fx.slash(point(o),f.r.yaw,white,i%2?-1:1);
       yield .034;
     }
     yield .18;

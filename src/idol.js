@@ -1,3 +1,4 @@
+import {contact,prepareSwing} from './motion.js';
 import {Vector2,Vector3,Color} from 'three';
 import {outExpo} from './energy.js';
 
@@ -39,6 +40,7 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
     let scored=false, caught=false, count=0;
     const origin=new Vector3();
     play(f,clip,{speed:f.r.rt.dur(clip)/duration[slot],fade:.065});
+    if(slot===3)prepareSwing(f,duration[slot]*.55);
     f.airManual=true;
     const startHeight=f.air;
     const distance=f.r.anchor.distanceTo(foe.r.anchor);
@@ -126,6 +128,7 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
         const rising=slot===2;
         if(count<4 && u>=[.14,.31,.48,.66][count]){
           const final=++count===4;
+          contact(f,fx,tint,count%2?1:-1);
           const at=origin.clone().addScaledVector(up,.52+f.air);
           fx.ring(at,rising?up:forward,count%2?tint:new Color(mint),.18,size*(rising?1.8:1.24),.38,{alpha:.54});
           fx.music.burst(at,rising?up:forward,7);
@@ -139,6 +142,7 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
       }
       if(slot===3 && u>=.55 && !count){
         count++;
+        contact(f,fx,tint,1,true);
         const at=origin.clone().addScaledVector(forward,.32);
         fx.ring(at,up,tint,.16,3.5*size,.48);
         fx.ring(at,up,new Color(mint),.22,2.8*size,.65);

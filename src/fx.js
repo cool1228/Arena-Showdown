@@ -1,14 +1,18 @@
-import {noise as NOISE, energySheet, sparkMaterial, spring, outExpo} from './energy.js';
+import {noise as NOISE, volumeNoise, energySheet, sparkMaterial, spring, outExpo} from './energy.js';
 import * as THREE from 'three';
 
 /* Lightweight HDR effects kit: particle pool, glow sprites, rings, beams, orbs, portals, pooled lights.
-   Colours are multiplied above 1.0 on purpose – the bloom pass (threshold 1.16) turns them into glow. */
+   Colours are multiplied above 1.0 on purpose – the bloom pass (threshold 1.24) turns them into glow. */
 
 const glowTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.18, 'rgba(255,255,255,.75)'); r.addColorStop(.5, 'rgba(255,255,255,.16)'); r.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  // Hand-shaped impact flare. Its unequal blades keep the silhouette legible.
+  g.translate(64,64);g.fillStyle='#fff';
+  for(let i=0;i<14;i++){
+    g.rotate(Math.PI/7);
+    const length=i%7===0?63:i%2?21:37;
+    g.beginPath();g.moveTo(-3,0);g.lineTo(0,length);g.lineTo(4,0);g.fill();
+  }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
 
@@ -20,18 +24,25 @@ export function createFX(scene, timeU) {
   const _v = new THREE.Vector3();
 
   /* ───────── particles ───────── */
-  const N = 3000;
+  const N = matchMedia('(any-pointer: coarse)').matches?1152:2200;
   const P = { pos: new Float32Array(N * 3), col: new Float32Array(N * 4), siz: new Float32Array(N), vel: new Float32Array(N * 3),
     age: new Float32Array(N), max: new Float32Array(N).fill(1), grav: new Float32Array(N), drag: new Float32Array(N), a0: new Float32Array(N), s0: new Float32Array(N), grow: new Float32Array(N), head: 0 };
   const geo = new THREE.BufferGeometry();
+  let used=0;
   const aPos = new THREE.BufferAttribute(P.pos, 3).setUsage(THREE.DynamicDrawUsage), aCol = new THREE.BufferAttribute(P.col, 4).setUsage(THREE.DynamicDrawUsage), aSiz = new THREE.BufferAttribute(P.siz, 1).setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', aPos); geo.setAttribute('aCol', aCol); geo.setAttribute('aSize', aSiz);
   const velocity=new THREE.BufferAttribute(P.vel,3).setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('velocity',velocity);
   const pMat=sparkMaterial();
-  const pts = new THREE.Points(geo, pMat); pts.frustumCulled = false; root.add(pts);
+  const pts = new THREE.Points(geo, pMat); pts.renderOrder=7; pts.frustumCulled = false; root.add(pts);
+  // Reuse the same buffers for the indigo underprint and hot spark pass.
+  const ink=sparkMaterial(true);
+  ink.uniforms.uScale=pMat.uniforms.uScale;
+  const shadows=new THREE.Points(geo,ink);
+  shadows.frustumCulled=false;shadows.renderOrder=6;
+  pts.add(shadows);
   function emit(x, y, z, vx, vy, vz, color, life, size, o = {}) {
-    const i = P.head; P.head = (P.head + 1) % N;
+    const i = P.head; P.head = (P.head + 1) % N;used=Math.max(used,i+1);
     P.pos[i * 3] = x; P.pos[i * 3 + 1] = y; P.pos[i * 3 + 2] = z; P.vel[i * 3] = vx; P.vel[i * 3 + 1] = vy; P.vel[i * 3 + 2] = vz;
     P.age[i] = 0; P.max[i] = life; P.grav[i] = o.grav || 0; P.drag[i] = o.drag || 0; P.a0[i] = (o.alpha ?? 1) * 0.75; P.s0[i] = size; P.grow[i] = o.grow || 0;
     const c = color; P.col[i * 4] = c.r; P.col[i * 4 + 1] = c.g; P.col[i * 4 + 2] = c.b; P.col[i * 4 + 3] = P.a0[i]; P.siz[i] = size;
@@ -56,10 +67,10 @@ export function createFX(scene, timeU) {
   /* ───────── sprites / rings / lights ───────── */
   function addLive(obj, life, update, dispose) { root.add(obj); const e = { obj, life, age: 0, update, dispose }; live.push(e); return e; }
   function sprite(p, color, size, life = 0.35, o = {}) {
-    const m = new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+    const m = new THREE.SpriteMaterial({ toneMapped:false, map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
     const s = new THREE.Sprite(m); s.position.copy(p); s.scale.setScalar(size);
     const g = o.grow ?? 1.6, a0 = o.alpha ?? 1;
-    return addLive(s, life, (age) => { const u = age / life; s.scale.setScalar(size * (1 + (g - 1) * u)); m.opacity = 0.19 * a0 * (1 - u) * (1 - u); if (o.follow) s.position.copy(o.follow()); }, () => m.dispose());
+    return addLive(s, life, (age) => { const u = age / life; s.scale.setScalar(size * (1 + (g - 1) * u)); m.opacity = 0.115 * a0 * (1 - u) * (1 - u); if (o.follow) s.position.copy(o.follow()); }, () => m.dispose());
   }
   const zAxis=new THREE.Vector3(0,0,1);
   function ring(p,normal,color,r0,r1,life=.5,o={}) {
@@ -70,6 +81,7 @@ export function createFX(scene, timeU) {
     if (mode===1) mesh.rotateZ(o.roll??0);
     const u=mesh.material.uniforms;
     mesh.scale.setScalar(r0);
+    u.alpha.value=o.alpha??1;
     return addLive(mesh,life,age=>{
       const t=Math.min(1,age/life);
       const size=r0+(r1-r0)*(mode===1?spring(t):outExpo(t));
@@ -80,9 +92,21 @@ export function createFX(scene, timeU) {
   }
   function slash(p,yaw,color,side=1) {
     const normal=new THREE.Vector3(.35*side,.85,.36).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
-    const roll=-yaw-Math.PI/2;
-    ring(p,normal,color,.25,1.12,.24,{mode:1,roll});
-    ring(p,normal,color,.2,.97,.33,{mode:1,roll:roll-.35,alpha:.45});
+    const forward=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+    forward.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(normal,zAxis));
+    const roll=Math.atan2(forward.y,forward.x)-.31*side;
+    ring(p,normal,color,1.16,1.52,.225,{mode:1,roll});
+    ring(p,normal,color,.87,1.17,.275,{mode:1,roll:roll-.36,alpha:.48});
+  }
+  function thrust(p,dir,color,length=1.8){
+    const mesh=energySheet(4,color,timeU);
+    mesh.position.copy(p);mesh.quaternion.setFromUnitVectors(zAxis,dir);
+    mesh.scale.set(.83,.83,length);
+    const u=mesh.material.uniforms;
+    addLive(mesh,.19,age=>{
+      const v=age/.19;u.phase.value=v;u.alpha.value=.72*(1-v)**2;
+      mesh.scale.set(.83+v,.83+v,length*(1+.29*outExpo(v)));
+    },()=>mesh.material.dispose());
   }
   function guard(f) {
     const mesh=energySheet(3,f.id==='garou'?0x996aff:0x40cfff,timeU);
@@ -115,7 +139,7 @@ export function createFX(scene, timeU) {
   const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 40, 64, true); beamGeo.rotateX(Math.PI / 2); beamGeo.translate(0, 0, 0.5);   // along +Z, from 0 to 1
   function beam(o) {
     const mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      transparent:true,toneMapped:false,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true,fog:false,
       uniforms: { uTime: timeU, uCore: { value: C(o.core || 0xffffff, 1.05) }, uEdge: { value: C(o.edge || 0x3aa8ff, 0.9) }, uA: { value: 1 }, uLen: { value: 1 }, uSeed: { value: Math.random() * 10 } },
       vertexShader:`${NOISE}
         uniform float uTime,uLen;
@@ -136,7 +160,7 @@ export function createFX(scene, timeU) {
           float helix=dot(normalize(radial.xy),vec2(cos(z*3.-uTime*16.),sin(z*3.-uTime*16.)));
           float field=fbm(radial.xy*3.+vec2(z*.85-uTime*15.,uSeed+uTime));
           float thread=smoothstep(.68,.98,helix+.22*field);
-          float opacity=smoothstep(.15,.64,field+thread*.5);
+          float opacity=smoothstep(.32,.405,field+thread*.5);
           vec3 c=uEdge*(.48+field*1.45)+uCore*(thread*.46);
           gl_FragColor=vec4(c,opacity*uA*.43);
         }`
@@ -161,18 +185,18 @@ export function createFX(scene, timeU) {
   }
 
   /* ───────── orb (energy ball) ───────── */
-  const orbGeo = new THREE.IcosahedronGeometry(1, 16);
+  const orbGeo = new THREE.IcosahedronGeometry(1, 7);
   function orb(o) {
     const mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+      transparent:true,toneMapped:false,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true,fog:false,
       uniforms: { uTime: timeU, uCore: { value: C(o.core || 0xffffff, 1.1) }, uEdge: { value: C(o.edge || 0x4fb4ff, 1.0) }, uA: { value: 1 } },
-      vertexShader: `${NOISE}
+      vertexShader: `${volumeNoise}
         varying vec3 vN,vV,vP;
         uniform float uTime;
         void main(){
           vP=position;
-          float displacement=simplex(position.xy*3.+vec2(position.z*4.,uTime*2.));
-          vec4 mv=modelViewMatrix*vec4(position*(1.+.047*displacement),1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
+          float displacement=field3(position*5.+vec3(uTime*3.,-uTime*6.,uTime));
+          vec4 mv=modelViewMatrix*vec4(position+normal*(.16*displacement+.32*pow(abs(displacement),4.)),1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
       fragmentShader: `${NOISE} varying vec3 vN, vV, vP; uniform float uTime, uA; uniform vec3 uCore, uEdge;
         void main(){ float f = abs(dot(normalize(vN), normalize(vV)));
           float n = fbm(vP.xy*3.0 + vec2(uTime*1.8, -uTime*1.3)) * fbm(vP.zy*3.0 - uTime*1.1);
@@ -181,10 +205,10 @@ export function createFX(scene, timeU) {
           vec3 col=mix(uEdge,uCore,pow(f,5.))*(.48+1.8*n)+uEdge*(filament+rim);
           float diffuse=max(0.,dot(normalize(vN),normalize(vec3(-.3,.8,.5))));
           col*=smoothstep(.05,.31,n+f*.36)*(.72+.36*diffuse);
-          gl_FragColor = vec4(col, uA*(0.55 + 0.45*f + rim)); }`,
+          gl_FragColor = vec4(col, uA*(.36+.44*f+rim)*smoothstep(.09,.13,n)); }`,
     });
     const g = new THREE.Group(); const m = new THREE.Mesh(orbGeo, mat); g.add(m);
-    const sm = new THREE.SpriteMaterial({ map: glowTex, color: C(o.edge || 0x4fb4ff, 1.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+    const sm = new THREE.SpriteMaterial({ toneMapped:false, map: glowTex, color: C(o.edge || 0x4fb4ff, 1.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
     const sp = new THREE.Sprite(sm); g.add(sp); root.add(g);
     const h = { group: g, radius: o.radius || 0.3, alpha: 1, dead: false, pos: g.position,
       kill() { if (this.dead) return; this.dead = true; root.remove(g); mat.dispose(); sm.dispose(); } };
@@ -197,7 +221,7 @@ export function createFX(scene, timeU) {
   /* ───────── portal ───────── */
   function portal(p, normal, radius, life, o = {}) {
     const mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      transparent:true,toneMapped:false,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true,fog:false,
       uniforms: { uTime: timeU, uA: { value: 0 }, uC1: { value: C(o.c1 || 0x7a3cff, 1.0) }, uC2: { value: C(o.c2 || 0x35e0ff, 1.2) } },
       vertexShader: `varying vec2 vP; void main(){ vP=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(vP,-.55*exp(-4.*dot(vP,vP)),1.); }`,
       fragmentShader: `${NOISE} varying vec2 vP; uniform float uTime,uA; uniform vec3 uC1,uC2;
@@ -232,7 +256,7 @@ export function createFX(scene, timeU) {
       const r = e.update ? e.update(e.age, dt) : undefined;
       if (r === false || e.age >= e.life) { if (e.obj) root.remove(e.obj); e.dispose && e.dispose(); live.splice(k, 1); }
     }
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < used; i++) {
       if (P.siz[i] <= 0 && P.age[i] >= P.max[i]) continue;
       P.age[i] += dt; const u = P.age[i] / P.max[i];
       if (u >= 1) { P.siz[i] = 0; P.col[i * 4 + 3] = 0; continue; }
@@ -241,10 +265,14 @@ export function createFX(scene, timeU) {
       P.pos[i * 3] += P.vel[i * 3] * dt; P.pos[i * 3 + 1] += P.vel[i * 3 + 1] * dt; P.pos[i * 3 + 2] += P.vel[i * 3 + 2] * dt;
       P.col[i * 4 + 3] = P.a0[i] * (1 - u) * (1 - u * 0.4); P.siz[i] = P.s0[i] * (1 + P.grow[i] * u) * (1 - u * 0.5);
     }
+    flush();
+  }
+  function flush(){
+    geo.setDrawRange(0,used);
     velocity.needsUpdate = aPos.needsUpdate = aCol.needsUpdate = aSiz.needsUpdate = true;
   }
-  function clear() { for (const e of live) { if (e.obj) root.remove(e.obj); if (e.handle) e.handle.kill(); e.dispose && e.dispose(); } live.length = 0; root.children.slice().forEach(c => { if (c !== pts) root.remove(c); }); lightPool.forEach(l => { l.intensity = 0; l.userData.free = true; }); P.siz.fill(0); aSiz.needsUpdate=true; P.age.fill(9); P.max.fill(1); }
+  function clear() { used=P.head=0;geo.setDrawRange(0,0); for (const e of live) { if (e.obj) root.remove(e.obj); if (e.handle) e.handle.kill(); e.dispose && e.dispose(); } live.length = 0; root.children.slice().forEach(c => { if (c !== pts) root.remove(c); }); lightPool.forEach(l => { l.intensity = 0; l.userData.free = true; }); P.siz.fill(0); aSiz.needsUpdate=true; P.age.fill(9); P.max.fill(1); }
   function setCamera(cam, heightPx) { pMat.uniforms.uScale.value = heightPx / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)); }
 
-  return { root, addLive, slash, guard, emit, burst, groundBurst, sprite, ring, light, beam, orb, portal, update, clear, setCamera, rnd, C };
+  return { root, addLive, flush, thrust, slash, guard, emit, burst, groundBurst, sprite, ring, light, beam, orb, portal, update, clear, setCamera, rnd, C };
 }

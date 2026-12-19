@@ -21,91 +21,131 @@ float fbm(vec2 p){return .5+.34*simplex(p)+.16*simplex(p*2.13+7.);}
 export const outExpo = t=>t>=1 ? 1 : 1-2**(-9*t);
 export const spring = t=>1-Math.exp(-7*t)*Math.cos(11*t);
 
-// One indexed UV grid, curved into a pressure front, a cutting edge,
-// a rising flame curtain or a braced, convex guard by the vertex shader.
-const sheet = new THREE.PlaneGeometry(1,1,96,12);
-const vertex = noise+`
-uniform float clock, phase;
+// Smooth 3D lattice noise for displacement in object space. No texture reads.
+export const volumeNoise=`
+float hash3(vec3 p){
+ p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);
+ return fract((p.x+p.y)*p.z);
+}
+float slice3(vec3 p,vec2 t){
+ vec4 a=vec4(hash3(p),hash3(p+vec3(1,0,0)),hash3(p+vec3(0,1,0)),hash3(p+vec3(1,1,0)));
+ return mix(mix(a.x,a.y,t.x),mix(a.z,a.w,t.x),t.y);
+}
+float field3(vec3 p){
+ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+ return 2.*mix(slice3(i,f.xy),slice3(i+vec3(0,0,1),f.xy),f.z)-1.;
+}`;
+
+// Shared tessellation, unique silhouettes. Modes 0..4 are shock, blade,
+// flame, guard and thrust. The two depth layers share the same deformation.
+function ribbonGrid(){
+  const g=new THREE.BufferGeometry(),pos=[],uv=[],idx=[];
+  for(let i=0;i<=96;i++)for(let j=0;j<=8;j++){
+    pos.push(i/96,j/8,0);uv.push(i/96,j/8);
+    const k=i*9+j;
+    if(i && j)idx.push(k-10,k-1,k,k-10,k,k-9);
+  }
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);
+  return g;
+}
+const sheet=ribbonGrid();
+const vertex=volumeNoise+`
+uniform float clock,phase;
 uniform int mode;
 varying vec2 st;
-varying vec3 local;
+varying vec3 viewP;
 void main(){
   st=uv;
-  float x=uv.x, y=uv.y, a=x*6.2831853;
-  if(mode==1) a=(x-.5)*3.85+phase*1.45;
-  vec2 radial=vec2(cos(a),sin(a));
-  float curl=simplex(radial*3.+clock*1.8);
-  vec3 p=vec3(radial*(.65+.34*y+.035*curl),.15*(1.-y)+.038*curl);
-  if(mode==1) p.z+=.55*(x-.5);
-  if(mode==2) p=vec3(radial*(.57+y*.54+curl*.08),y*(1.2+.49*curl));
-  if(mode==3){
-    float arc=(x-.5)*2.95;
-    float taper=sqrt(max(.01,1.-pow(abs(2.*y-1.),2.)));
-    arc*=taper;
-    p=vec3(sin(arc)*.67,(y-.5)*1.34,cos(arc)*.72-.29*pow(abs(2.*y-1.),2.));
+  float x=uv.x,y=uv.y,a=x*6.2831853;
+  float tip=pow(max(.0001,sin(3.141593*x)),.72);
+  if(mode==1)a=(x-.5)*3.93+phase*.8;
+  if(mode==4)a+=y*4.8-clock*7.;
+  vec2 r=vec2(cos(a),sin(a));
+  vec3 N=vec3(r,0.);
+  vec3 p=vec3(r*(.67+.33*y),.18*(1.-y));
+  float amp=.096;
+  if(mode==1){
+    p=vec3(r*(1.-.31*(1.-y)*tip),.46*(x-.5)+.15*(y-.5)*tip);
+    N=normalize(vec3(r,.47));amp=.046*tip;
+  }else if(mode==2){
+    p=vec3(r*(.56+.52*y),y*1.23);N=normalize(vec3(r,1.8));amp=.1+.44*y;
+  }else if(mode==3){
+    a=(x-.5)*2.95*sqrt(max(.01,1.-(2.*y-1.)*(2.*y-1.)));
+    N=vec3(sin(a),0.,cos(a));
+    p=N*.71+vec3(0.,(y-.5)*1.34,-.29*(2.*y-1.)*(2.*y-1.));amp=.032;
+  }else if(mode==4){
+    p=vec3(r*(1.-y)*(.26+.085*cos(x*31.416)),y);amp=.07*(1.-y);
   }
-  local=p;
-  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+  float n=field3(p*6.+vec3(clock*2.,-clock,clock*4.));
+  p+=N*amp*(n+.39*field3(p*19.-clock*7.));
+  vec4 mv=modelViewMatrix*vec4(p,1.);
+  viewP=-mv.xyz;gl_Position=projectionMatrix*mv;
 }`;
-const fragment = noise+`
+const fragment=volumeNoise+`
 uniform float clock,phase,alpha;
 uniform int mode;
+uniform bool ink;
 uniform vec3 tint;
 varying vec2 st;
-varying vec3 local;
+varying vec3 viewP;
 void main(){
-  vec2 flow=vec2(st.x*11.-clock*3.,st.y*1.8-clock*2.);
-  float n=fbm(flow);
-  float y=st.y+.25*(n-.5);
-  float side=sin(st.x*3.14159);
-  float crest=exp(-32.*abs(y-.78));
-  float body=smoothstep(.06,.76,y)*(1.-smoothstep(.77,1.,y));
-  float mask=smoothstep(phase*.85-.18,phase*.85+.1,n+.24*body);
-  vec3 rgb=tint*(body*.52+crest)+vec3(1.15)*crest;
+  vec3 normalV=normalize(cross(dFdx(viewP),dFdy(viewP)));
+  float rim=1.-abs(dot(normalV,normalize(viewP)));
+  vec3 flow=vec3(st.x*17.-clock*5.,st.y*3.2-clock*2.,clock*2.);
+  float n=field3(flow)+.32*field3(flow*2.6);
+  float x=st.x,y=st.y+n*.094;
+  float edge=1.-smoothstep(.018,.061,abs(y-.79));
+  float thread=1.-smoothstep(.006,.029,abs(y-.39+.084*n));
+  float mask=smoothstep(.08,.13,y)*(1.-smoothstep(.91,.99,y));
+  float fade=smoothstep(phase*1.43-.96,phase*1.43-.87,n+.25*edge);
+  vec3 rgb=tint*(.31+rim*rim*.53+thread*1.8)+edge*(vec3(3.7)+tint);
   if(mode==1){
-    mask*=smoothstep(.02,.42,side);
-    rgb*=1.45;
+    mask*=smoothstep(.0,.08,sin(3.14159*x));
+    rgb*=.19+.81*smoothstep(.47,.54,y)+thread;
   }else if(mode==2){
-    float heat=smoothstep(st.y*.93,st.y*.93+.16,n+.18-st.y*.32);
-    rgb=mix(tint*1.6,tint.b>tint.r?vec3(2.8,3.,3.):vec3(3.,1.35,.18),heat)*(1.-st.y);
-    mask=heat*smoothstep(0.,.12,st.y);
+    mask=smoothstep(y*1.5-.91,y*1.5-.8,n)*(1.-st.y)*smoothstep(.0,.12,st.y);
+    rgb=tint*(1.1+n)+vec3(2.7)*smoothstep(.51,.59,n);
   }else if(mode==3){
-    float rim=pow(1.-side,4.)+pow(abs(st.y*2.-1.),7.);
-    n=fbm(local.xy*3.8+vec2(clock*.45,-clock*1.7));
-    float vein=exp(-50.*abs(n-.52));
-    rgb=tint*(.036+rim*.55+vein*.31)+vec3(.72)*rim*vein;
-    mask=smoothstep(.13,.43,n)*smoothstep(0.,.14,side)*smoothstep(0.,.12,1.-abs(2.*st.y-1.));
-  }else{
-    rgb+=vec3(.95,.12,.45)*exp(-48.*abs(y-.66));
+    float vein=1.-smoothstep(.008,.052,abs(n));
+    mask*=smoothstep(.0,.09,sin(3.14159*x));
+    rgb=tint*(.045+.63*rim*rim+.38*vein)+vec3(.8)*vein*rim;
+  }else if(mode==4){
+    float blade=smoothstep(.18,.31,cos(x*31.416)+.6*n);
+    mask=blade*smoothstep(.0,.25,y)*(1.-smoothstep(.93,1.,y));
+    rgb=tint*(1.+rim)+vec3(3.)*smoothstep(.66,.9,y);
   }
-  gl_FragColor=vec4(rgb,mask*alpha);
+  float opacity=mask*fade*alpha;
+  if(opacity<.01)discard;
+  gl_FragColor=ink?vec4(.006,.002,.027,opacity):vec4(rgb,opacity);
 }`;
 
 export function energySheet(mode,color,time){
-  const material = new THREE.ShaderMaterial({
+  const material=new THREE.ShaderMaterial({
     uniforms:{mode:{value:mode},tint:{value:new THREE.Color(color)},clock:time,
-      alpha:{value:1},phase:{value:0}},
-    vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,
+      alpha:{value:1},phase:{value:0},ink:{value:false}},
+    vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,toneMapped:false,
     blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true
   });
   const mesh=new THREE.Mesh(sheet,material);
   mesh.frustumCulled=false;
+  if(mode===1 || mode===4){
+    const black=material.clone();
+    black.uniforms={...material.uniforms,ink:{value:true}};
+    black.blending=THREE.NormalBlending;
+    const core=new THREE.Mesh(sheet,black);
+    core.frustumCulled=false;core.renderOrder=4;mesh.renderOrder=5;
+    mesh.add(core);
+    material.addEventListener('dispose',()=>black.dispose());
+  }
   return mesh;
 }
 
-// A hot nucleus with a softer tail. Velocity is projected into view space
-// so sideways sparks stretch and sparks approaching the camera stay round.
-export function sparkMaterial(){
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=96;
-  const ctx=canvas.getContext('2d');
-  const g=ctx.createRadialGradient(48,48,0,48,48,48);
-  for(const [r,a] of [[0,1],[.16,.96],[.42,.43],[.8,.07],[1,0]])
-    g.addColorStop(r,`rgba(255,255,255,${a})`);
-  ctx.fillStyle=g; ctx.fillRect(0,0,96,96);
+// Project particle velocity into the screen, with a spearhead and tapered tail.
+export function sparkMaterial(ink=false){
   return new THREE.ShaderMaterial({
-    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-    uniforms:{uScale:{value:600},stamp:{value:new THREE.CanvasTexture(canvas)}},
+    transparent:true,depthWrite:false,toneMapped:false,blending:ink?THREE.NormalBlending:THREE.AdditiveBlending,
+    uniforms:{uScale:{value:600}},
     vertexShader:`
       attribute vec4 aCol;
       attribute float aSize;
@@ -118,23 +158,25 @@ export function sparkMaterial(){
         vec4 mv=modelViewMatrix*vec4(position,1.);
         vec2 v=(mat3(modelViewMatrix)*velocity).xy;
         float speed=length(v);
-        axis=speed>.001?v/speed:vec2(1.,0.);
-        stretch=1.+min(6.,speed*.39);
+        axis=speed>.001?v/speed:vec2(.8,.6);
+        stretch=2.3+min(5.4,speed*.48);
         colour=aCol;
         gl_Position=projectionMatrix*mv;
-        gl_PointSize=clamp(aSize*uScale*stretch/max(.15,-mv.z),1.,128.);
+        gl_PointSize=clamp(aSize*uScale*stretch/max(.15,-mv.z),2.,96.);
         if(aSize<=0.)gl_Position=vec4(2.,2.,2.,1.);
       }`,
     fragmentShader:`
-      uniform sampler2D stamp;
       varying vec4 colour;
       varying vec2 axis;
       varying float stretch;
       void main(){
         vec2 p=(gl_PointCoord-.5)*vec2(1.,-1.);
-        vec2 q=vec2(dot(p,axis),dot(p,vec2(-axis.y,axis.x))*stretch);
-        float hot=texture2D(stamp,q+.5).a;
-        gl_FragColor=vec4(colour.rgb+.48*hot*hot,colour.a*hot);
+        float x=dot(p,axis)+.5;
+        float w=max(.0,min(x*.46,(1.-x)*1.72))*${ink?'1.6':'1.'};
+        float y=abs(dot(p,vec2(-axis.y,axis.x)))*stretch;
+        float a=1.-smoothstep(w*.72,w+.016,y);
+        if(a<.01 || w<=.0)discard;
+        gl_FragColor=vec4(${ink?'vec3(.003,.001,.019)':'colour.rgb*1.55+vec3(2.6)*smoothstep(.55,.8,x)'},colour.a*a);
       }`
   });
 }

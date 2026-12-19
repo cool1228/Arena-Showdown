@@ -1,3 +1,4 @@
+import {smearAlong,resetSmear} from './motion.js';
 import {MAP} from './retarget.js';
 import * as T from 'three';
 import {noise} from './energy.js';
@@ -68,7 +69,8 @@ function placeRod(b,yaw,f,t){
   const rod=b.weapon_01,wire=b.weapon_07,lure=b.weapon_12;
   const forward=new V(Math.sin(yaw),0,Math.cos(yaw)),side=new V(forward.z,0,-forward.x);
   const u=f?.castRod?.u??0;
-  const swipe=f?.act?.kind==='basic'?Math.sin(Math.min(1,(f.anim?.t??0)/.53)*Math.PI):0;
+  resetSmear(rod);
+  const swipe=f?.act?.kind==='basic'?f.drive:0;
   const angle=.64+.05*Math.sin(6*t)-.93*Math.sin(Math.min(1,u*4)*Math.PI)+.83*smooth(u,.18,.42)*(1-smooth(u,.68,1))+swipe*.96;
   const axis=forward.clone().multiplyScalar(Math.sin(angle)).addScaledVector(up,Math.cos(angle)).addScaledVector(side,-.33+swipe*.72).normalize();
   const z=new V(0,0,1);
@@ -79,6 +81,11 @@ function placeRod(b,yaw,f,t){
   rod.position.copy(rod.parent.worldToLocal(point(b.weapon_r)));
   orient(rod,axis);
   const tip=point(b.weapon_06);
+  if(f?.smear && rod.userData.lastTip){
+    smearAlong(rod,tip.clone().sub(rod.userData.lastTip),f.smear);
+    b.weapon_06.getWorldPosition(tip);
+  }
+  rod.userData.lastTip=tip;
   const end=tip.clone().addScaledVector(up,-.23).addScaledVector(forward,.055*Math.sin(t*5));
   if(f?.castRod)end.lerp(f.castRod.end,smooth(u,.18,.48)*(1-smooth(u,.81,1)));
   const delta=end.clone().sub(tip);

@@ -1,3 +1,4 @@
+import {smearAlong,resetSmear} from './motion.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -108,10 +109,22 @@ export function createPerformer(r,staff,cloth,fx){
       b[side+'Leg'].rotateX(2*bend);
     }
   }
+  const lastTip=new V();
   function finish(t,dt,f,ground){
+    resetSmear(staff);
     const beat=t*Math.PI*4, a=f?.beatPose, u=a?.u||0;
     const spin=a?.slot===1||a?.slot===2;
-    const turnPhase=spin?ease(u/.8):0;
+    // Accelerate the baton through each of the four programmed impact beats.
+    let turnPhase=spin?ease(u/.8):0;
+    if(spin && !f.ultimate){
+      const beats=[0,.14,.31,.48,.66,.82];
+      const i=beats.findIndex(t=>t>u);
+      if(i>0){
+        const progress=(u-beats[i-1])/(beats[i]-beats[i-1]);
+        turnPhase=(i-1+.25*progress+.75*progress**3)/5;
+        if(f.act?.contactFrame)turnPhase=(i-1)/5;
+      }
+    }
     const twist=turnPhase*Math.PI*2;
     wrap.rotation.y+=twist;
     const yaw=r.yaw+twist;
@@ -153,7 +166,11 @@ export function createPerformer(r,staff,cloth,fx){
       }
       case 5: tilt=.26;azimuth=.1;high=-.27;break;
       case 6: tilt*=1-u;azimuth+=1.51*u;high+=.15*u;break;
-      case 4: tilt-=.75*envelope;azimuth+=2.15*envelope;high+=.13*envelope;break;
+      case 4: {
+        const sweep=f.drive||0;
+        tilt-=.74*Math.abs(sweep);azimuth+=1.46*sweep;high+=.13*Math.abs(sweep);
+        break;
+      }
     }
     const axis=side.clone().multiplyScalar(Math.cos(azimuth)*Math.cos(tilt))
       .addScaledVector(forward,Math.sin(azimuth)*Math.cos(tilt)).addScaledVector(up,Math.sin(tilt));
@@ -175,6 +192,7 @@ export function createPerformer(r,staff,cloth,fx){
       transition=fromPoint.distanceTo(center)<.55?0:1;
     }
     transition=Math.min(1,transition+dt/.075);
+    if(f?.act?.contactFrame)transition=1;
     if(transition<1){
       center.lerpVectors(fromPoint,center,ease(transition));
       axis.lerpVectors(fromAxis,axis,ease(transition)).normalize();
@@ -198,6 +216,11 @@ export function createPerformer(r,staff,cloth,fx){
     }
     staff.position.copy(center);staff.quaternion.setFromUnitVectors(up,axis);
     mic.copy(center).addScaledVector(axis,.8);cap.copy(center).addScaledVector(axis,-.8);
+    if(f?.smear){
+      staff.updateWorldMatrix(true,false);
+      smearAlong(staff,mic.clone().sub(lastTip),f.smear);
+    }
+    lastTip.copy(mic);
     staff.visible=wrap.visible;
     fx.music.sample(f,mic,cap,dt,spin || f?.evade || motion>.65);
   }
