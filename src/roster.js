@@ -17,15 +17,26 @@ export const ROSTER = [
     color: '#5fb8ff',
   },
   {
-    id:'miku',name:'Hatsune Miku',epithet:'Encore Overdrive',level:1,health:30000,atk:610,
+    id:'miku',name:'Hatsune Miku',epithet:'Encore Overdrive',level:1,health:5000,atk:610,
     abilities:[['X','Melody Pulse'],['Y','Encore Baton Rush'],['B','High-Note Vortex'],['A','Beat Drop Slam']],
     skills:[
-      {name:'Melody Pulse',short:'Pulse',icon:'note',cd:3},
-      {name:'Encore Baton Rush',short:'Rush',icon:'meteor',cd:4},
-      {name:'High-Note Vortex',short:'Vortex',icon:'gate',cd:4},
-      {name:'Beat Drop Slam',short:'Slam',icon:'star',cd:5}
+      {name:'Melody Pulse',short:'Pulse',icon:'note',cd:7},
+      {name:'Encore Baton Rush',short:'Rush',icon:'meteor',cd:9},
+      {name:'High-Note Vortex',short:'Vortex',icon:'gate',cd:9},
+      {name:'Beat Drop Slam',short:'Slam',icon:'star',cd:11}
     ],
     resist:[80,80,80],elements:[84,90,105,120,100,83],color:'#39c5bb'
+  },
+  {
+    id:'gon',name:'Gon Freecss',epithet:'Hunter × Hunter',level:1,health:12500,atk:585,
+    abilities:[['X','Fishing Rod Snag & Yank'],['Y','Jajanken: Rock'],['B','Jajanken: Scissors'],['A','Jajanken: Paper']],
+    skills:[
+      {name:'Fishing Rod Snag & Yank',short:'Snag',icon:'water',cd:7},
+      {name:'Jajanken: Rock (Guu)',short:'Rock',icon:'fission',cd:9},
+      {name:'Jajanken: Scissors (Chii)',short:'Scissors',icon:'meteor',cd:8},
+      {name:'Jajanken: Paper (Paa)',short:'Paper',icon:'kame',cd:7}
+    ],
+    resist:[110,94,92],elements:[94,90,95,105,110,105],color:'#7df368'
   },
 ];
 export const ELEMENTS = ['flame', 'bolt', 'frost', 'wind', 'star', 'void'];

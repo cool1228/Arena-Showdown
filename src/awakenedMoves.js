@@ -78,7 +78,7 @@ export function awakenedMoves({audio,fx,camera,camFx,state,hit,play,snapFace,opp
       play(f,i%2?'Punch_Cross':'Punch_Jab',{speed:3.5,fade:.024});
       audio.warp();yield .066;
       if(!strike(f,o,345))return;
-      o.air=.19*(i+1);o.vy=2.6;
+      if(!o.adult){o.air=.19*(i+1);o.vy=2.6;}
       fx.slash(chest(o),f.r.yaw,crimson,i%2?-1:1);yield .064;
     }
     if(o.dead)return;
@@ -158,7 +158,7 @@ export function awakenedMoves({audio,fx,camera,camFx,state,hit,play,snapFace,opp
     }
     f.air=0;
     if(dist(f,o)<2.25 && o.air<3.5 && strike(f,o,590,{breakGuard:true})){
-      o.air=.93;o.vy=0;yield .085;
+      if(!o.adult){o.air=.93;o.vy=0;}yield .085;
       strike(f,o,2450,{kind:'slam',kb:2.2,shake:.6});
     }
     f.noPush=false;moveBy(f,-dir.x*.48,-dir.z*.48);
@@ -175,7 +175,7 @@ export function awakenedMoves({audio,fx,camera,camFx,state,hit,play,snapFace,opp
     }
     const counter=!!f.counterTrig;
     f.counter=false;
-    if(counter){cancelAct(o);f.inv=.72;state.slow=.28;audio.ding();}
+    if(counter){if(!o.adult)cancelAct(o);f.inv=.72;state.slow=.28;audio.ding();}
     snapFace(f);f.lock=false;f.armor=true;
     play(f,'Punch_Cross',{speed:1.56,fade:.04});yield .16;
     const origin=chest(f),dir=forward(f);

@@ -67,7 +67,7 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
         stack(f,slot===1?2:1);scored=true;
         if(f.encore && !over)audio.chord(4);
       }
-      if(result==='hit'){
+      if(result==='hit' && !foe.adult){
         f.linked=true;
         foe.kv.set(0,0);
         if(bounce){foe.air=.05;foe.vy=6.9;foe.juggle=false;foe.jugT=0;}
@@ -132,7 +132,7 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
           fx.music.burst(at,rising?up:forward,7);
           if(gap<2.35*size && !foe.dead) caught=strike(final?490:195,final);
         }
-        if(caught && !(rising && count===4)){
+        if(caught && !foe.adult && !(rising && count===4)){
           const diff=dir.clone().multiplyScalar(1.27).sub(rel).multiplyScalar(1-Math.exp(-28*f.dt));
           moveBy(foe,diff.x,diff.y);
           foe.vy=0;foe.air=rising?f.air*.67:0;
@@ -148,9 +148,10 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
         if(gap<=3.5*size && foe.air<2.7)strike(1150,true);
       }
       if(t>=recovery[slot] && (slot!==0 || count===2 || u>.86)){
-        if(f.queue.length)break;
+        if(scored && f.queue.length)break;
       }
       yield 0;
     }
+    if(!scored){f.queue.length=0;yield .34;}
   });
 }

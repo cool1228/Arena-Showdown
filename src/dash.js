@@ -12,12 +12,12 @@ export function dashInput(f,x,y,dt){
 
 export function advanceDash(f,x,z,dt,{moveBy,groundAt,fx,audio,cancelAct}){
   f.dashCD=Math.max(0,f.dashCD-dt);
-  const free=!f.dead && !f.blocking && !f.lying && (!f.act || f.act.kind==='basic');
+  const free=!f.dead && !f.blocking && !f.lying && (!f.act || f.act.kind==='basic' || f.act.kind==='skill' && f.act.connected);
   if(f.requestDash && free && !f.dashCD){
     if(f.act)cancelAct(f);
     const n=Math.hypot(x,z);
     f.evade={x:n>.15?x/n:Math.sin(f.r.yaw),z:n>.15?z/n:Math.cos(f.r.yaw),t:0};
-    f.dashCD=2.5; f.inv=Math.max(.105,f.inv); f.wantBasic=0;
+    f.dashCD=f.id==='miku'?2.5:1.65; f.inv=Math.max(.105,f.inv); f.wantBasic=0;
     audio.dash();
     const base=f.r.c.wrap.position.clone().setY(groundAt(f)+.08);
     fx.groundBurst(base,18,3.8,f.def.aura,.35,.1);
@@ -28,7 +28,7 @@ export function advanceDash(f,x,z,dt,{moveBy,groundAt,fx,audio,cancelAct}){
   const e=f.evade;
   const next=Math.min(1,e.t+dt/.235);
   // Integrate a decelerating impulse in bounded steps to prevent tunneling.
-  let travel=3.65*((1-e.t)**2-(1-next)**2);
+  let travel=(f.adult?5.4:3.65)*((1-e.t)**2-(1-next)**2);
   while(travel>0){
     const step=Math.min(.16,travel);
     moveBy(f,e.x*step,e.z*step);travel-=step;

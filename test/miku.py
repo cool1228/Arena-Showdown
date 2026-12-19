@@ -48,7 +48,7 @@ with sync_playwright() as pw:
     page.keyboard.press('Enter')
     page.keyboard.press('Enter')
     page.wait_for_function("d.game.stage==='versus'")
-    assert ev("d.game.p1==='miku' && d.staff.visible && c.F.miku.max===30000")
+    assert ev("d.game.p1==='miku' && d.staff.visible && c.F.miku.max===5000")
     ev("start('miku',2)")
     print('ready',ev('[p.hp,p.r.rt.ok,d.staff.position.toArray()]'))
     render('idol')

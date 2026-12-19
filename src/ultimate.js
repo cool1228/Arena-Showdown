@@ -4,10 +4,10 @@ import {concertEffects} from './stage.js';
 import {outExpo} from './energy.js';
 
 export const setlist=[
-  {name:'World is Mine',short:'World',cd:9,icon:'spirit'},
-  {name:'Disappearance Barrage',short:'Barrage',cd:7,icon:'meteor'},
-  {name:'Senbonzakura',short:'Sakura',cd:6,icon:'star'},
-  {name:'Diva’s Encore',short:'Encore',cd:11,icon:'kame'}
+  {name:'World is Mine',short:'World',cd:12,icon:'spirit'},
+  {name:'Disappearance Barrage',short:'Barrage',cd:10,icon:'meteor'},
+  {name:'Senbonzakura',short:'Sakura',cd:8,icon:'star'},
+  {name:'Diva’s Encore',short:'Encore',cd:14,icon:'kame'}
 ];
 const V=T.Vector3,up=new V(0,1,0),cyan=new T.Color(mint).multiplyScalar(2.1),rose=new T.Color(pink).multiplyScalar(2);
 const ease=(u,a,b)=>T.MathUtils.smoothstep(u,a,b);
@@ -78,7 +78,7 @@ export function ultimateKit({camera,platform,fx,state,audio,camFx,play,oppOf,gro
     for(let i=0;i<7 && !o.dead;i++){
       const angle=i*2.41;
       teleport(f,o.r.anchor.x+Math.cos(angle)*1.6,o.r.anchor.y+Math.sin(angle)*1.6);
-      snapFace(f);f.air=.24+i*.215;o.vy=0;o.air=.16+i*.16;
+      snapFace(f);f.air=.24+i*.215;if(!o.adult){o.vy=0;o.air=.16+i*.16;}
       audio.warp();play(f,i%2?'Sword_Regular_A':'Sword_Regular_B',{speed:3,fade:.045});
       const p=torso(o),from=base(f).addScaledVector(up,1+f.air);
       show.scatter(from,false,p.clone().sub(from));
@@ -105,7 +105,7 @@ export function ultimateKit({camera,platform,fx,state,audio,camFx,play,oppOf,gro
     for(let t=0;t<1.2-1e-6 && !f.counterTrig;t+=f.dt)yield 0;
     close();f.counter=false;
     if(!f.counterTrig){yield .2;return;}
-    cancelAct(o);o.kv.set(0,0);f.inv=1;f.noPush=true;
+    if(!o.adult){cancelAct(o);o.kv.set(0,0);}f.inv=1;f.noPush=true;
     state.slow=.39;f.barrage=true;camFx.frame(1.4,-1.2);camFx.fov(-7);
     show.scatter(torso(f),true);fx.music.burst(torso(o),up,42);
     audio.chord(4);audio.warp();yield .14;

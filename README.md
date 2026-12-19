@@ -19,7 +19,7 @@ Select your fighter and the CPU opponent with A/D or arrow keys and Enter. Touch
 | Awaken at full meter | G for Miku, F for any fighter | Awakening bar |
 | Return to selection | Esc | Menu |
 
-The arena has 2.25 times its previous surface area. Spawns are 6.9 metres apart. A dash covers up to 3.65 metres in 235 ms, has 105 ms of startup invulnerability and recharges in 2.5 seconds. The dash keeps its initial world heading while the camera tracks the opponent. Without directional input it goes forward. Dash can cancel a basic attack.
+The arena has 2.25 times its previous surface area. Spawns are 6.9 metres apart. A dash covers up to 3.65 metres in 235 ms, has 105 ms of startup invulnerability and recharges in 1.65 seconds (2.5 for Miku). The dash keeps its initial world heading while the camera tracks the opponent. Without directional input it goes forward. Dash cancels basic attacks and specials that have landed. Each third basic attack launches. Tap again during recovery for the next link, or cancel into a skill.
 
 G also guards unless Miku has a full Awakening meter. A guard covers the front and slows movement. Rear strikes, slams, Nuclear Fission and Spirit Bomb bypass it. Garou's Water Stream has a separate counter window. The mine arms after 450 ms, triggers within 1.5 world units of a grounded opponent, expires after 6 seconds and recharges in 10 seconds. It is a separate tactical action for the human player.
 
@@ -38,11 +38,12 @@ Win two rounds to take the match. A gold diamond marks each win. A KO ends the r
 | --- | ---: | ---: | --- |
 | Son Goku | 45,600 | 100 | Kaioken |
 | Cosmic Garou | 42,300 | 100 | Cosmic Awakening |
-| Hatsune Miku | 30,000 | 140 | Virtual Diva |
+| Hatsune Miku | 5,000 | 140 | Virtual Diva |
+| Gon Freecss | 12,500 | 100 | Adult Gon |
 
-A hit awards the attacker 34 points times the fraction of the defender’s maximum HP removed. The defender earns 30 times the same fraction. Damage beyond a KO, blocked hits and idle time earn nothing. For example, a round where you win with 20% health remaining gives you 58 points and your rival 57.2. Charge pauses during Awakening.
+Hits award 68 points per opposing base health bar removed and 52 points per own base health bar lost. Overkill, blocked hits and idle time earn nothing. Charge pauses during Awakening. Damage uses a 1.7× baseline buff with an additional multiplier of base HP ÷ 15,000 for defenders above 15,000 HP. This keeps combos effective against Goku and Garou while leaving smaller health pools vulnerable. Try three basics into Meteor Combination.
 
-Press **F** at full charge or tap the meter while grounded and free to act. Each Awakening lasts 24 seconds of game time. The active bar counts down seconds. All four slots start ready and return to the base moves when time runs out.
+Press **F** at full charge or tap the meter while grounded and free to act. Each Awakening lasts 24 seconds of game time. The active bar counts down seconds. All four slots start ready. Goku, Garou and Miku gain 1,000 current and maximum HP on activation. When their timer expires, base skills and normal maximum HP return and excess HP is capped.
 
 | Slot | Kaioken | Cosmic Awakening |
 | --- | --- | --- |
@@ -51,16 +52,29 @@ Press **F** at full charge or tap the meter while grounded and free to act. Each
 | 3 | Meteor Combination requires a close grab. Follow-up punches and kicks lead into an aerial energy blast. | Mode: Saitama — Serious Punch counters melee during the opening stance. Without a counter, the shockwave still fires at lower power. |
 | 4 | Spirit Bomb raises Goku and grows a giant sphere before throwing it. The original damage falloff applies. | Gamma Ray Burst charges a singularity and fires a guard-breaking beam across the arena. |
 
+## Gon Freecss
+
+Gon runs at 5.45 m/s. The supplied `assets/gon-base.glb` includes the body, face and rigged rod. Awakening switches to `assets/gon.glb` and the next round restores the base rig. The hair reveal, fishing line, lure and transformation camera live in `src/hunterRig.js`. Combat timing and burnout smoke live in `src/nen.js`.
+
+| Slot | Base | Adult |
+| --- | --- | --- |
+| 1 | Fishing Rod Snag & Yank reels in a target up to 8.5 m away. | Blinding Kick & Overhead Slam warps to the opponent, launches and spikes them. |
+| 2 | Jajanken Rock knocks back and can bounce a target off the arena edge. | Relentless Dark-Aura Barrage closes distance and strikes ten times. |
+| 3 | Jajanken Scissors cuts through guard and launches. | Forest-Shattering Rock erupts in a 6.2 m radius. |
+| 4 | Jajanken Paper fires toward the opponent, including airborne targets. | Final Sacrifice Rock takes 1.35 s to charge and KOs on contact. Escape its radius or time a dodge. |
+
+Try **1 → 3 → 4**. Queue the next attack after each confirmed hit. Transformation sets both HP values to 3,000 only when current HP exceeds 3,000. At or below the threshold both stay unchanged. The protected transformation precedes the 24-second timer. Adult Gon moves at 9.84 m/s, dashes up to 5.4 m and resists stagger while taking damage. Win before time expires or lose the round to burnout.
+
 ## Hatsune Miku
 
-Miku has 30,000 HP and walks at 6.15 metres per second without a sprint modifier. Goku walks at 2.9 and Garou moves at 4.1. Cancel any basic strike into a special. Queue up to three more specials in any order while the first plays. Try **1 → 2 → 3 → 4** to close from range, carry the target, launch and bounce for five BPM.
+Miku has 5,000 HP and walks at 4.35 metres per second without a sprint modifier. Goku walks at 4.85 and Garou moves at 5.05. Missing a base special adds recovery and clears queued follow-ups. Cancel any basic strike into a special. Queue up to three more specials in any order while the first plays. Try **1 → 2 → 3 → 4** to close from range, carry the target, launch and bounce for five BPM.
 
 | Slot | Move | Cooldown | Effect |
 | --- | --- | --- | --- |
-| 1 | Melody Pulse | 3 s | Stuns on contact. Splits into three at five BPM and becomes a piercing arena beam in Encore. |
-| 2 | Encore Baton Rush | 4 s | Advances with a spinning staff, draws in the target and earns two BPM. |
-| 3 | High-Note Vortex | 4 s | Carries the opponent upward through four hits and launches them. |
-| 4 | Beat Drop Slam | 5 s | Bounces grounded opponents and earns a BPM even against guard. |
+| 1 | Melody Pulse | 7 s | Stuns on contact. Splits into three at five BPM and becomes a piercing arena beam in Encore. |
+| 2 | Encore Baton Rush | 9 s | Advances with a spinning staff, draws in the target and earns two BPM. |
+| 3 | High-Note Vortex | 9 s | Carries the opponent upward through four hits and launches them. |
+| 4 | Beat Drop Slam | 11 s | Bounces grounded opponents and earns a BPM even against guard. |
 
 Each connecting special earns one BPM unless specified otherwise. Each stack adds 5% attack speed, reach and damage. Ten stacks trigger eight seconds of Encore Overdrive with no cooldowns or chain limit. The meter resets when Encore expires. A hard knockdown or guard break removes three stacks and ends Encore early. The regular Awakening meter is independent.
 
@@ -74,10 +88,10 @@ The set lasts 24 seconds of simulation time. Every fourth connected basic attack
 
 | Slot | Ultimate | Base cooldown | Timing and targeting |
 | --- | --- | --- | --- |
-| 1 | World is Mine | 9 s | A 7.2 m base radius. Slows walking to 33%, strikes on five beats and ends with a launch. |
-| 2 | Disappearance Barrage | 7 s | Rushes up to 8 m. A confirmed hit starts seven teleports and a downward slam. |
-| 3 | Senbonzakura | 6 s | Counters for 1.2 s. A successful counter triggers slow motion, six cuts and a launch. |
-| 4 | Diva’s Encore | 11 s | Charges for 1 s. Tracks a visible opponent within 36 m or follows the camera direction without a lock. |
+| 1 | World is Mine | 12 s | A 7.2 m base radius. Slows walking to 33%, strikes on five beats and ends with a launch. |
+| 2 | Disappearance Barrage | 10 s | Rushes up to 8 m. A confirmed hit starts seven teleports and a downward slam. |
+| 3 | Senbonzakura | 8 s | Counters for 1.2 s. A successful counter triggers slow motion, six cuts and a launch. |
+| 4 | Diva’s Encore | 14 s | Charges for 1 s. Tracks a visible opponent within 36 m or follows the camera direction without a lock. |
 
 The finisher samples the microphone and opponent's spine after both rigs update. The same finite ray drives the cylinder, wavefronts and damage checks. Ground impacts use the actual platform mesh. The scorch below a target is visual only.
 
@@ -85,7 +99,7 @@ Goku and Garou’s Ultimate actions are in `src/awakenedMoves.js` and their aura
 
 ## Build and check
 
-Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py`, `python3 test/miku.py`, `python3 test/diva.py` and `python3 test/match.py`. The tests use the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. These checks do not benchmark frame rate.
+Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py`, `python3 test/miku.py`, `python3 test/diva.py`, `python3 test/match.py` and `python3 test/hunter.py`. The tests use the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. These checks do not benchmark frame rate.
 
 ## Reuse the effects
 

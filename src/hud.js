@@ -92,6 +92,8 @@ body.combatHidden #ui.versus .joy{display:none}
 .flash{position:absolute;inset:0;opacity:0;transition:opacity .25s;background:#fff}
 .ban{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;opacity:0;pointer-events:none;transition:opacity .5s;background:radial-gradient(ellipse at center,rgba(2,9,16,.55),rgba(2,9,16,.85))}
 body.roundEnded #ui.versus .joy,body.roundEnded #hud .act,body.roundEnded #bpm{visibility:hidden}
+.ban.burnout{align-content:start;padding-top:13dvh;background:linear-gradient(#030614a8,transparent 57%)}
+.ban.burnout .bt{font-size:min(11dvh,11dvw);letter-spacing:.08em}
 .ban.on{opacity:1}.ban.on .bt{animation:bt .8s cubic-bezier(.2,1.2,.3,1)}
 .ban .bt{font-size:clamp(54px,16vh,150px);font-weight:700;letter-spacing:.14em;font-style:italic;line-height:1;text-shadow:0 0 40px var(--bc,#5fe3ff);color:#fff;transform:skewX(-8deg)}
 .ban .bs{font-size:clamp(14px,2.4vh,22px);letter-spacing:.3em;color:var(--dim);text-transform:uppercase}
@@ -196,7 +198,7 @@ export function createHud(cb = {}) {
     /** p1/p2: {id,name,epithet,color}; skills: the local player's skill list */
     setup(p1, p2, skills) {
       for (const [k, p] of [['p1', p1], ['p2', p2]]) { hp[k].name.textContent = p.name; hp[k].el.style.setProperty('--c', k === 'p1' ? 'var(--p1)' : 'var(--p2)'); hp[k].last = 1; this.setHP(k, 1, 1, true); }
-      S.required=p1.required;this.awakenKey=p1.id==='miku'?'G':'F';this.setMine(0); this.setSkills(skills,false); this.setAwaken(0, 'charging'); this.clearBanner();
+      awkMode=null;S.hunter=p1.id==='gon';S.required=p1.required;this.awakenKey=p1.id==='miku'?'G':'F';this.setMine(0); this.setSkills(skills,false); this.setAwaken(0, 'charging'); this.clearBanner();
     },
     round(number,wins){
       $('#round').textContent=number===3?'FINAL':'ROUND '+number;
@@ -244,7 +246,7 @@ export function createHud(cb = {}) {
       if (mode !== awkMode || (mode==='charging' && S.points!==points) || (mode==='active' && Math.ceil(remaining)!==S.seconds)) {
         S.points=points;S.seconds=Math.ceil(remaining);
         awkMode = mode; awk.classList.toggle('ready', mode === 'ready'); awk.classList.toggle('active', mode === 'active');
-        awkS.textContent = mode === 'ready' ? 'Awaken · '+this.awakenKey : mode === 'active' ? 'Awakened · '+S.seconds+'s' : 'ULT · '+points+'/'+S.required;
+        awkS.textContent = mode === 'ready' ? 'Awaken · '+this.awakenKey : mode === 'active' ? (S.hunter?'Burnout in ':'Awakened · ')+S.seconds+'s' : 'ULT · '+points+'/'+S.required;
       }
     },
     /** per frame: [{rem,total,hold}] */
@@ -268,6 +270,7 @@ export function createHud(cb = {}) {
     banner(title, sub, actions = [], color) {
       document.body.classList.add('roundEnded');
       const b = $('#ban'); b.style.setProperty('--bc', color || '#5fe3ff');
+      b.classList.toggle('burnout',title==='BURNOUT');
       b.querySelector('.bt').textContent = title; b.querySelector('.bs').textContent = sub || '';
       const a = b.querySelector('.ba'); a.innerHTML = '';
       actions.forEach(x => { const btn = document.createElement('button'); btn.textContent = x.label; btn.addEventListener('click', x.run); a.appendChild(btn); });

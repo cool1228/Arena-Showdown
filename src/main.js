@@ -1,3 +1,4 @@
+import {baseHunter,hunterModel,hunterVisuals,hunterShot} from './hunterRig.js';
 import {createStage,directIntro} from './stage.js';
 import {prepareIdol,createPerformer} from './mikuRig.js';
 import {createMusic} from './music.js';
@@ -63,7 +64,7 @@ const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerH
    ────────────────────────────────────────────────────────────── */
 const manager = new THREE.LoadingManager();
 const progress = {};
-const setProgress = (k, f) => { progress[k] = f; const v = Object.values(progress); barFill.style.width = (100 * v.reduce((a, b) => a + b, 0) / 5) + '%'; };
+const setProgress = (k, f) => { progress[k] = f; const v = Object.values(progress); barFill.style.width = (100 * v.reduce((a, b) => a + b, 0) / 7) + '%'; };
 const loader = new GLTFLoader(manager);
 const load = (key, url) => {
   if (window.__ASSETS_B64) {                          // hosted preview serves the models as base64 text
@@ -77,13 +78,15 @@ const load = (key, url) => {
 };
 
 const loadJSON = url => fetch(window.__ASSETS_B64 ? url + '.txt' : url).then(r => r.json());
-const [animData, arenaGLTF, gokuGLTF, idolGLTF, staffGLTF, garouGLTF] = await Promise.all([
+const [animData, arenaGLTF, gokuGLTF, idolGLTF, staffGLTF, garouGLTF, gonGLTF, baseGLTF] = await Promise.all([
   loadJSON('./assets/anims.json'),
   load('arena', './assets/arena.glb'),
   load('goku', './assets/goku.glb'),
   load('miku','./assets/miku.glb'),
   load('staff','./assets/encore-staff.glb'),
   load('garou', './assets/garou.glb'),
+  load('gon','./assets/gon.glb'),
+  load('gonBase','./assets/gon-base.glb'),
 ]);
 
 /* ──────────────────────────────────────────────────────────────
@@ -198,7 +201,7 @@ function placeCharacter(model, { height, x, dir, measure, turn = 0 }) {
   const s = height / (raw.max.y - raw.min.y);
   wrap.scale.setScalar(s);
   const bones = boneMap(model);
-  if(model===idolGLTF.scene)model.traverse(n=>{if(n.isBone)bones[n.name]=n;});
+  if(model===idolGLTF.scene || model===gonGLTF.scene || model===baseGLTF.scene)model.traverse(n=>{if(n.isBone)bones[n.name]=n;});
   wrap.updateMatrixWorld(true);
   const f = facingOf(bones);
   wrap.rotation.y = Math.atan2(dir.x, dir.z) - Math.atan2(f.x, f.z) + turn;
@@ -336,6 +339,20 @@ garouIdle.apply(garouSpec(0));
 /* ──────────────────────────────────────────────────────────────
    LOCOMOTION  – anchor + yaw rigs, procedural walk (Goku) and hover-glide (Garou)
    ────────────────────────────────────────────────────────────── */
+const hunter=hunterModel(gonGLTF.scene);
+prepSkinned(gonGLTF.scene);
+const adultC=placeCharacter(gonGLTF.scene,{height:1.53,x:0,dir:new THREE.Vector3(0,0,1)});
+hunter.form(adultC,1,false);
+adultC.scale=adultC.wrap.scale.x;
+groundFeet(adultC,()=>preciseBox(gonGLTF.scene).min.y);
+adultC.wrap.visible=false;
+const baseBind=baseHunter(baseGLTF.scene);
+prepSkinned(baseGLTF.scene,m=>{
+  m.metalness=0;m.roughness=.82;m.emissiveMap=m.map;m.emissive.setScalar(.36);
+});
+const gonC=placeCharacter(baseGLTF.scene,{height:1.57,x:0,dir:new THREE.Vector3(0,0,1)});
+groundFeet(gonC,()=>preciseBox(baseGLTF.scene.getObjectByName('Body001')).min.y);
+const gonPose=new ProceduralIdle(gonC.bones,new THREE.Vector3(0,0,1));
 const miku=idolGLTF.scene, staff=staffGLTF.scene;
 scene.add(staff);
 const cloth=prepareIdol(miku);
@@ -367,14 +384,29 @@ function makeRig(id, c, pose, speedMax) {
     home: new THREE.Vector2(hips.x, hips.z),
   };
 }
-const rigs = { miku:makeRig('miku',mikuC,idolPose,6.15),goku: makeRig('goku', gokuC, gokuPose, 2.9), garou: makeRig('garou', garouC, garouIdle, 4.1) };
+const rigs = { gon:makeRig('gon',gonC,gonPose,5.45),miku:makeRig('miku',mikuC,idolPose,4.35),goku: makeRig('goku', gokuC, gokuPose, 4.85), garou: makeRig('garou', garouC, garouIdle, 5.05) };
 const garouBind = {}; for (const k of POSE_BONES) if (garouC.bones[k]) garouBind[garouC.bones[k].uuid] = garouIdle.rest[k];
+rigs.gon.rt=new Retargeter(animData,gonC,b=>baseBind[b.uuid],rigs.gon.native);
+const adultRig=makeRig('gon',adultC,new ProceduralIdle(adultC.bones,new THREE.Vector3(0,0,1)),5.45);
+adultRig.rt=new Retargeter(animData,adultC,b=>hunter.bind[b.uuid],adultRig.native);
+// Preserve the fighter object, position, yaw and current action across swaps.
+const baseRig={...rigs.gon};
+function setHunterRig(f){
+  const r=rigs.gon,source=f?.adult || f?.intro>=.75?adultRig:baseRig;
+  if(r.c!==source.c){
+    const visible=r.c.wrap.visible;
+    r.c.wrap.visible=false;
+    for(const key of ['c','pose','rt','native','pivot','sole','baseY'])r[key]=source[key];
+    r.c.wrap.visible=visible;
+  }
+  if(source===adultRig)hunter.form(adultC,f.intro!=null?THREE.MathUtils.smootherstep(f.intro,.75,1.35):1,f.burnt);
+}
 rigs.miku.rt=new Retargeter(animData,mikuC,b=>idolBind[b.uuid],rigs.miku.native);
 rigs.goku.rt = new Retargeter(animData, gokuC, b => gokuBind[b.uuid], rigs.goku.native);
 rigs.garou.rt = new Retargeter(animData, garouC, b => garouBind[b.uuid], rigs.garou.native);
 window.__trace = Q.has("trace");
 const QA_CLIP = Q.get('clip'), QA_CT = parseFloat(Q.get('ct') ?? '0.3');
-const HOMES = { miku:new THREE.Vector2(0,0),goku: new THREE.Vector2(-FIGHT_HALF_GAP, 0), garou: new THREE.Vector2(FIGHT_HALF_GAP, 0) };
+const HOMES = { gon:new THREE.Vector2(0,0), miku:new THREE.Vector2(0,0),goku: new THREE.Vector2(-FIGHT_HALF_GAP, 0), garou: new THREE.Vector2(FIGHT_HALF_GAP, 0) };
 
 function applyRig(r) {
   const w = r.c.wrap, rot = r.yaw - r.native;
@@ -388,26 +420,23 @@ function applyRig(r) {
 /* ---- gait specs (degrees: [pitch about LEFT axis, yaw about UP, roll about FORWARD]) ----
    pitch+ = top of a bone leans forward / a hanging limb swings BACK.  roll+ lifts the character's left side. */
 const ALL0 = () => Object.fromEntries(POSE_BONES.map(k => [k, [0, 0, 0]]));
-function gokuWalkSpec(ph, a, lean) {
-  const sp = ALL0(), s1 = Math.sin(ph), c1 = Math.cos(ph), s2 = -s1, c2 = -c1;
-  const leg = (p, s, c, side) => {
-    const thigh = -30 * a * s + 3, knee = 6 + 46 * a * Math.max(0, c) + 6 * a * Math.max(0, -s);
-    sp[p + 'UpLeg'] = [thigh, 0, side * -3];
-    sp[p + 'Leg'] = [knee, 0, 0];
-    sp[p + 'Foot'] = [-(thigh + knee) + 14 * a * Math.max(0, -s) + 4 * Math.max(0, s), 0, 0];
-    sp[p + 'ToeBase'] = [0, 0, 0];
-  };
-  leg('Left', s1, c1, 1); leg('Right', s2, c2, -1);
-  const arm = (p, s, side) => {
-    sp[p + 'Arm'] = [22 * a * s, 0, side * -74];            // T-pose → hanging, swinging opposite to the leg
-    sp[p + 'ForeArm'] = [-(16 + 16 * a * Math.max(0, -s)), 0, 0];
-    sp[p + 'Hand'] = [-6, 0, 0];
-  };
-  arm('Left', s1, 1); arm('Right', s2, -1);
-  sp.Hips = [0, -6 * a * s1, 2.2 * a * Math.cos(2 * ph)];
-  sp.Spine = [lean * 0.4, 4 * a * s1, 0]; sp.Spine1 = [lean * 0.35, 4 * a * s1, 0]; sp.Spine2 = [lean * 0.25, 2 * a * s1, 0];
-  sp.Neck = [-lean * 0.45, -3 * a * s1, 0]; sp.Head = [-lean * 0.45, -3 * a * s1, 0];
-  return sp;
+// The locomotion phase follows stride distance. Retain bent elbows in the
+// jogging clip and layer the fighter's guard and shoulder counter-rotation.
+function stride(r,dt,f){
+  const w=THREE.MathUtils.smootherstep(r.moveW,0,1);
+  const dash=f?.evade?Math.sin(f.evade.t*Math.PI):0;
+  const cycles=r.phase/(2*Math.PI);
+  const run=THREE.MathUtils.smoothstep(r.speed,1.4,3.9);
+  r.rt.apply('Walk_Loop',cycles*r.rt.dur('Walk_Loop'),w*(1-run),{loop:true,hips:false});
+  r.rt.apply('Jog_Fwd_Loop',cycles*r.rt.dur('Jog_Fwd_Loop'),w*run,{loop:true,hips:false});
+  const drive=w*(.6+run*.4);
+  const bones=r.c.bones;
+  bones.Spine.rotateX(.105*drive+.22*dash);
+  bones.Spine2.rotateY(.113*drive*Math.sin(r.phase+.35));
+  bones.Head.rotateX(-.066*drive-.12*dash);
+  bones.LeftForeArm.rotateX(-.19*drive);
+  bones.RightForeArm.rotateX(-.19*drive);
+  if(dash)r.rt.apply('Sword_Dash',.17+.16*f.evade.t,.57*dash,{hips:false});
 }
 function garouFloatSpec(ph, k, t) {
   const sp = ALL0(), fl = Math.sin(ph), lean = 20 * k;
@@ -482,13 +511,14 @@ function stepRigs(t, dt) {
     t=combat.state.poseTime;
   }
 
+  setHunterRig(play?combat.F.gon:null);
   for (const id of Object.keys(rigs)) {
     const r = rigs[id], c = r.c;
     if (!play) c.wrap.visible=id===game.hover;
     if (play && id!==game.p1 && id!==game.p2) continue;
-    r.yaw += wrapAngle(r.targetYaw - r.yaw) * (1 - Math.exp(-dt * (r.speed > 0.2 ? 11 : 6)));
-    r.moveW += ((r.speed > 0.15 ? 1 : 0) - r.moveW) * (1 - Math.exp(-dt * 9));
-    r.phase += dt * (r.speed / (id === 'goku' ? 1.55 : 2.4)) * Math.PI * 2;     // stride length ≈ 1.55 m per full cycle
+    r.yaw += wrapAngle(r.targetYaw - r.yaw) * (1 - Math.exp(-dt * (r.speed > 0.2 ? 17 : 11)));
+    r.moveW += ((r.speed > 0.15 ? 1 : 0) - r.moveW) * (1 - Math.exp(-dt * 14));
+    r.phase += dt * (Math.min(2.6,r.speed / (id==='goku'?2.54:2.4))) * Math.PI * 2;     // stride length ≈ 1.55 m per full cycle
     applyRig(r);
     r.pose.setFacing(r.yaw);
     const k = Math.min(1, r.speed / r.speedMax);
@@ -502,12 +532,24 @@ function stepRigs(t, dt) {
       if(play && r.lying){c.wrap.updateMatrixWorld(true);c.wrap.position.y+=ground+.1-bodyMin(c);}
       performer.finish(t,dt,fighter,ground);
       fx.stage.update(fighter,dt,ground);
-    } else if (id === 'goku') {
-      gokuMixer.setTime(t);
-      if (r.moveW > 0.002) { const wd = r.rt.dur('Walk_Loop'); r.rt.apply('Walk_Loop', ((r.phase / (Math.PI * 2)) % 1 + 1) % 1 * wd, r.moveW, { loop: true, hips: false }); }
+    } else if(id==='goku'||id==='gon'){
+      const fighter=play?combat.F[id]:null;
+      if(id==='goku')gokuMixer.setTime(t);
+      else r.rt.apply('Idle_Loop',t,1,{loop:true});
+      stride(r,dt,fighter);
+      if(id==='gon' && fighter?.intro!=null){
+        const phase=fighter.intro;
+        const crouch=1-THREE.MathUtils.smoothstep(phase,.56,1.1)+.66*Math.exp(-65*(phase-1.53)**2);
+        r.rt.apply('Spell_Simple_Enter',phase*.64,1);
+        c.bones.Spine.rotateX(crouch*.48);
+        for(const side of ['Left','Right']){
+          c.bones[side+'UpLeg'].rotateX(-.45*crouch);
+          c.bones[side+'Leg'].rotateX(.81*crouch);
+        }
+      }
       if (play) combat.overlay(id);
       c.wrap.updateMatrixWorld(true);
-      c.wrap.position.y += ground + r.sole - footMin(c) + (r.air || 0);          // plant the lowest foot on the platform every frame (no float / clip)
+      c.wrap.position.y += ground + r.sole*c.wrap.scale.x/c.scale - footMin(c) + (r.air || 0);          // plant the lowest foot on the platform every frame (no float / clip)
     } else {
       const idle = { ...ALL0(), ...garouSpec(t) }, flo = garouFloatSpec(r.phase * 0.5, Math.max(k, 0.15) * r.moveW, t);
       r.pose.apply(mixSpec(idle, flo, r.moveW));
@@ -516,6 +558,12 @@ function stepRigs(t, dt) {
       c.wrap.position.y = ground + r.baseY + r.lift + Math.sin(t * 2.3) * 0.016 * (r.lift / 0.11) + (r.air || 0);
     }
     if (play && r.lying) { c.wrap.updateMatrixWorld(true); c.wrap.position.y += ground + 0.1 - bodyMin(c); }
+    if(play && id!=='gon' && combat.F.gon.intro!=null && !reduced.matches){
+      // Keep the foreground clear of the other fighter at point-blank range.
+      c.wrap.visible=combat.F[id].visible && combat.F.gon.intro>=1.86;
+      if(id==='miku')staff.visible=c.wrap.visible;
+    }
+    if(id==='gon')hunterFx.update(play?combat.F.gon:null,t,ground);
     if (QA_CLIP && (play || SHOT)) { r.rt.apply(QA_CLIP, QA_CT, 1, { loop: false }); c.wrap.updateMatrixWorld(true); }
     c.wrap.updateMatrixWorld(true);
   }
@@ -524,7 +572,7 @@ function stepRigs(t, dt) {
 /* ──────────────────────────────────────────────────────────────
    ENVIRONMENT – the lava crater itself becomes the reflection probe
    ────────────────────────────────────────────────────────────── */
-staff.visible=mikuC.wrap.visible=gokuC.wrap.visible=garouC.wrap.visible=false;
+gonC.wrap.visible=staff.visible=mikuC.wrap.visible=gokuC.wrap.visible=garouC.wrap.visible=false;
 {
   // temporary soft-box cards so the characters pick up crisp studio-style speculars
   const cards = new THREE.Group();
@@ -760,16 +808,23 @@ function playShot(t) {
     _tgt.look.y+=3.22*rise;
     _tgt.pos.y+=2.8*rise;
     _tgt.fov+=14*rise;
-  }else if(combat?.F.garou.gravityDive || combat?.F.goku.meteorGrab){
+  }else if(combat?.F.gon.spiking || combat?.F.garou.gravityDive || combat?.F.goku.meteorGrab){
     const lift=Math.max(p1.air,p2.air);
     _tgt.look.y+=lift*.57;
     _tgt.pos.y+=lift*.52;
     _tgt.fov+=lift*3.8;
   }
+  if(combat?.F.gon.burnt){
+    const a=rigs.gon.anchor,angle=rigs.gon.yaw+1.5;
+    _tgt.look.set(a.x,platformHeightAt(a.x,a.y)+.15,a.y);
+    _tgt.pos.copy(_tgt.look).add(new THREE.Vector3(Math.sin(angle)*3.8,1.66,Math.cos(angle)*3.8));
+  }else if(combat?.F.gon.adult){
+    _tgt.look.y+=.48;_tgt.pos.y+=.82;_tgt.fov+=6;
+  }
   return _tgt;
 }
 /** Character-select portrait: the highlighted fighter turns to face this camera. */
-const SEL_SHOT = { miku:{lookY:1.04,off:[0,3.48],fov:32},goku: { lookY: 1.18, off: [0.9, 3.6], fov: 30 }, garou: { lookY: 1.28, off: [1.0, 3.9], fov: 30 } };
+const SEL_SHOT = { gon:{lookY:.92,off:[0,3.64],fov:32}, miku:{lookY:1.04,off:[0,3.48],fov:32},goku: { lookY: 1.18, off: [0.9, 3.6], fov: 30 }, garou: { lookY: 1.28, off: [1.0, 3.9], fov: 30 } };
 function selectShot(id, t) {
   const cfg = SEL_SHOT[id], home = HOMES[id], fwd = id === 'goku' ? 1 : -1;
   const narrow = W() / H() < 1.2, sw = SHOT ? 0 : 1;
@@ -783,9 +838,13 @@ const camState = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30,
 function updateCamera(t, dt) {
   const tg = game.stage === 'select' ? selectShot(game.hover, t) : playShot(t);
   const diva=combat?.F.miku;
-  const directing=game.stage==='versus' && diva?.intro!=null && !reduced.matches;
-  if(directing)directIntro(tg,diva);
-  grade.uniforms.split.value=directing?Math.max(0,1-Math.abs(diva.intro-1.94)*4):0;
+  const hunterIntro=combat?.F.gon.intro;
+  const directing=game.stage==='versus' && (diva?.intro!=null || hunterIntro!=null) && !reduced.matches;
+  if(directing){
+    if(hunterIntro!=null)hunterShot(tg,combat.F.gon);
+    else directIntro(tg,diva);
+  }
+  grade.uniforms.split.value=directing?Math.max(0,1-Math.abs(hunterIntro!=null?hunterIntro-1.48:diva.intro-1.94)*4):0;
   if (camState.snap || directing) {
     camState.pos.copy(tg.pos); camState.look.copy(tg.look); camState.fov = tg.fov;
     if (camState.snap === 'intro' && !SHOT) { camState.pos.add(new THREE.Vector3(0.7, 0.35, 1.9)); camState.fov += 6; }   // slow push-in on first reveal
@@ -817,17 +876,18 @@ if (Q.has('cam')) { const v = Q.get('cam').split(',').map(Number); window.__free
    GAME FLOW  – P1 select → P2 select → versus presentation
    ────────────────────────────────────────────────────────────── */
 const game = { stage: Q.get('screen') === 'select' || (!SHOT) ? 'select' : 'versus', player: 1, hover: Q.get('hover') || 'goku', p1: null, p2: null };
-const fighters = { miku:mikuC,goku: gokuC, garou: garouC };
+const fighters = { gon:gonC, miku:mikuC,goku: gokuC, garou: garouC };
 
 /** Reset both fighters for a match: P1 near the camera side, P2 across the platform, facing each other. */
 function startPlay(nextRound=false) {
+  setHunterRig(null);
   const a = rigs[game.p1], b = rigs[game.p2];
   a.anchor.set(0, 3.45); b.anchor.set(0, -3.45);
   a.yaw = a.targetYaw = Math.PI; b.yaw = b.targetYaw = 0;
   for (const r of [a, b]) { r.speed = 0; r.moveW = 0; r.lift = 0; r.phase = 0; }
   camFwd.set(0, 0, -1);
   gtao.enabled=bokeh.enabled=false;
-  fx.music.reset();fx.stage.reset();
+  fx.music.reset();fx.stage.reset();hunterFx.reset();
   staff.visible=[game.p1,game.p2].includes('miku');
   Object.assign(camFx,{s:0,f:0,side:0,back:0,drag:0});camFx.push.set(0,0,0);
   combat.start(game.p1, game.p2,nextRound);
@@ -835,7 +895,7 @@ function startPlay(nextRound=false) {
 }
 function goHome() {
   gtao.enabled=bokeh.enabled=true;
-  combat.stop();fx.music.reset();fx.stage.reset();
+  combat.stop();fx.music.reset();fx.stage.reset();hunterFx.reset();
   for (const id of Object.keys(rigs)) { const r = rigs[id]; r.anchor.copy(HOMES[id]); r.speed = 0; r.moveW = 0; r.lift = 0; r.yaw = r.targetYaw = faceTo(r, 0, 0); }
 }
 
@@ -871,6 +931,7 @@ const fx = createFX(scene, timeU);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 fx.music=createMusic(scene,fx,timeU,miku,camera,ripple);
 fx.stage=createStage(scene,camera,miku,cloth,staff);
+const hunterFx=hunterVisuals(scene,rigs.gon,fx);
 const performer=createPerformer(rigs.miku,staff,cloth,fx);
 const camFx = { push:new THREE.Vector3(), age:0, drag: 0, s: 0, f: 0, side: 0, sideT: 0, back: 0, backT: 0, shake(a) { if(a>this.s*1.3)this.age=0; this.s=Math.max(this.s,a); }, fov(d) { this.f = d; }, frame(side, back = 0) { this.sideT = side; this.backT = back; } };
 const _proj = new THREE.Vector3();

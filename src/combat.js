@@ -1,3 +1,4 @@
+import {nenKit,vows} from './nen.js';
 import {awakenedMoves,awakened} from './awakenedMoves.js';
 import {awakenAura,crimson,violet} from './awakeningFx.js';
 import {ultimateKit,setlist} from './ultimate.js';
@@ -66,12 +67,14 @@ const audio = (() => {
 
 /* ---------- fighter definitions ---------- */
 const DEFS = {
-  miku:{speedMax:6.15,color:new THREE.Color(0xe12885),aura:new THREE.Color(0x39c5bb),awakeName:'VIRTUAL DIVA',
+  gon:{speedMax:5.45,color:new THREE.Color(0xffab21),aura:new THREE.Color(0x89f43a),awakeName:'ADULT GON',
+    combo:['Punch_Jab','Punch_Cross','Melee_Hook'].map((clip,i)=>({clip,speed:2,hit:.24+i*.045,dur:.38,dmg:270+70*i,kind:i===2?'heavy':'light',lunge:.92,kb:i===2?2:.1}))},
+  miku:{speedMax:4.35,color:new THREE.Color(0xe12885),aura:new THREE.Color(0x39c5bb),awakeName:'VIRTUAL DIVA',
     combo:['Sword_Regular_A','Sword_Regular_B','Melee_Hook'].map((clip,i)=>({
       clip,speed:2,hit:.31,dur:.36,dmg:260+55*i,kind:i===2?'heavy':'light',lunge:.85,kb:i===2?2:.1
     }))},
   goku: {
-    speedMax: 2.9, color: new THREE.Color(0xffc24a), aura: new THREE.Color(0xffd23a), awakeName: 'KAIOKEN',
+    speedMax: 4.85, color: new THREE.Color(0xffc24a), aura: new THREE.Color(0xffd23a), awakeName: 'KAIOKEN',
     combo: [
       { clip: 'Punch_Jab', speed: 1.7, hit: 0.20, dur: 0.52, dmg: 240, kind: 'light', lunge: 0.55 },
       { clip: 'Punch_Cross', speed: 1.7, hit: 0.30, dur: 0.6, dmg: 300, kind: 'light', lunge: 0.6 },
@@ -79,7 +82,7 @@ const DEFS = {
     ],
   },
   garou: {
-    speedMax: 4.1, color: new THREE.Color(0x7a5cff), aura: new THREE.Color(0x8a6cff), awakeName: 'COSMIC AWAKENING',
+    speedMax: 5.05, color: new THREE.Color(0x7a5cff), aura: new THREE.Color(0x8a6cff), awakeName: 'COSMIC AWAKENING',
     combo: [
       { clip: 'Punch_Jab', speed: 1.8, hit: 0.20, dur: 0.5, dmg: 250, kind: 'light', lunge: 0.6 },
       { clip: 'Melee_Hook', speed: 1.5, hit: 0.27, dur: 0.4, dmg: 300, kind: 'light', lunge: 0.6 },
@@ -198,6 +201,7 @@ export function createCombat(ctx) {
   function cancelAct(f, silent) {
     if (!f.act) return;
     if(f.queue)f.queue.length=0;
+    if(f.act.kind==='react'){f.juggle=false;f.lying=false;}
     if (window.__trace) console.log('cancel', f.id, f.act.kind, new Error().stack.split('\n').slice(2,5).join('|'));
     try { f.act.gen.return(); } catch (e) { }
     cleanup(f); f.act = null; f.lock = false; f.armor = false; f.counter = false; f.airManual = false; f.noPush = false; f.dash = null;
@@ -221,11 +225,12 @@ export function createCombat(ctx) {
   }
   function cancelActDone(f) {
     if (window.__trace) console.log('done', f.id, f.act && f.act.kind, state.t.toFixed(2), f.dt);
-    const was = f.act; cleanup(f); f.act = null; f.lock = false; f.armor = false; f.counter = false; f.airManual = false; f.noPush = false; clearSpec(f); stopAnim(f, 0.18);
-    if(f.id==='miku' && was?.kind==='skill' && f.queue.length && !state.over){
+    const was = f.act; cleanup(f); f.act = null; f.lock = false; f.armor = false; f.counter = false; f.airManual = false; f.noPush = false; clearSpec(f); stopAnim(f, .11);
+    if(was?.connected && was.kind==='skill' && f.queue.length && !state.over){
       const chain=f.chain+1;
       if(trySkill(f,f.queue.shift()))f.chain=chain;
     }
+    if(was?.kind==='skill' && !was.connected)f.queue.length=0;
     if (was && was.kind === 'basic') { f.comboIdx = (f.comboIdx + 1) % 3; f.comboT = 0.65; if (f.comboIdx === 0) f.comboT = 0; }
   }
   function* during(f, dur, fn) { for (let t = 0; t < dur; t += f.dt) { fn(t, f.dt, t / dur); yield 0; } }
@@ -255,7 +260,7 @@ export function createCombat(ctx) {
   function addAw(f, amt) { if (f.awT > 0 || f.intro!=null) return; f.aw = Math.min(f.required, f.aw + amt); }
   /** returns 'hit' | 'miss' | 'countered' */
   function hit(att, vic, o) {
-    if (vic.dead || state.over) return 'miss';
+    if (vic.dead || state.over || inIntro()) return 'miss';
     if(vic.deflect && att.act?.projectiles?.some(b=>!b.dead) && o.melee===false)return 'miss';
     if (vic.inv > 0) return 'miss';
     const wasGuarded=vic.blocking;
@@ -277,11 +282,14 @@ export function createCombat(ctx) {
       setGuard(vic,false);
     }
     if (vic.counter && (vic.id==='miku' || o.melee !== false)) { vic.counterTrig = att; hitstop(.04); fx.light(chest(vic,_a),0x88eaff,6,.16,5); fx.ring(chest(vic, _a), _b.set(0, 0, 1).applyAxisAngle(_c.set(0, 1, 0), vic.r.yaw), col(0x7fe8ff, 2), 0.3, 2.2, 0.4); fx.burst(_a, 24, 5, col(0x9fe8ff, 2), 0.5, 0.12); audio.ding(); camFx.shake(0.15); hud.floatText(...Object.values(project(_a)), 'COUNTER', 'txt'); return 'countered'; }
-    let dmg = o.dmg * scale(att) * (att.awT > 0 ? 1.3 : 1) * (0.95 + Math.random() * 0.1);
-    // A close round earns 64 points. Cap lethal blows at HP actually removed.
-    const fraction=Math.min(vic.hp,dmg)/vic.max;
-    vic.hp = Math.max(0, vic.hp - dmg); vic.lastHitT = state.t;
-    addAw(att, fraction*34); addAw(vic, fraction*30);
+    // Scale the legacy triple-HP pools against a 15k benchmark. Smaller pools
+    // take the full flat buff, preserving the glass-cannon tradeoff.
+    const power=1.7*Math.max(1,vic.info.health/15000)*scale(att)*(att.adult?1.62:att.awT>0?1.3:1);
+    const dmg=o.finisher?vic.hp:Math.round(o.dmg*power*(.95+Math.random()*.1));
+    const fraction=Math.min(vic.hp,dmg)/vic.info.health;
+    vic.hp=Math.max(0,vic.hp-dmg);vic.lastHitT=state.t;
+    if(att.act && !o.mine)att.act.connected=true;
+    addAw(att,fraction*68);addAw(vic,fraction*52);
     chest(vic, _a); _a.y += rnd(0.15);
     const heavy = o.kind !== 'light';
     const p = project(_a);
@@ -306,13 +314,19 @@ export function createCombat(ctx) {
       }
     }
     if (vic.hp <= 0) { kill(vic, att, o); return 'hit'; }
+    if(vic.adult && vic.awT>0)return 'hit';
     if (!vic.armor || heavy && !o.noArmor) {
       if(heavy && (!wasGuarded || (!o.breakGuard && o.kind!=='slam')))stack(vic,-3);
       const dir = V2(vic.r.anchor.x - att.r.anchor.x, vic.r.anchor.y - att.r.anchor.y); if (dir.lengthSq() < 1e-6) fwdV(att, dir); dir.normalize();
       if (o.dir) dir.copy(o.dir);
       if (vic.armor && !(o.kind === 'launch' || o.kind === 'slam')) return 'hit';
-      if (o.kind === 'light' && vic.act && vic.act.kind === 'react' && vic.act.heavy) { vic.kv.addScaledVector(dir, 1.5); return 'hit'; }
-      if (vic.act && vic.act.kind === 'react' && vic.act.juggle && o.kind !== 'slam') { vic.vy = Math.max(vic.vy, 2.2); vic.kv.addScaledVector(dir, 1.5); vic.jugT = 0.5; return 'hit'; }
+      if(o.kind==='light' && vic.act?.heavy && !vic.act.juggle && vic.air>.02){vic.vy=Math.max(vic.vy,2.6);return 'hit';}
+      if(vic.act?.kind==='react' && vic.act.juggle && o.kind==='light'){
+        // Catch at chest height instead of adding lift until the finisher misses.
+        vic.vy=clamp((att.air+1.12-vic.air)*5,-1.6,2.2);
+        vic.kv.addScaledVector(dir,.3);vic.jugT=.5;
+        return 'hit';
+      }
       startAct(vic, function* (f) { yield* gReact(f, { kind: o.kind, stun:o.stun, dir, kb: o.kb ?? (heavy ? 4 : 0.5), up: o.up || 0, juggle: o.juggle }); }, 'react', { heavy: o.kind !== 'light', juggle: !!o.juggle });
     }
     return 'hit';
@@ -322,13 +336,13 @@ export function createCombat(ctx) {
   function hitstop(d) { state.hs = Math.max(state.hs, clamp(d,.03,.05)); }
   function kill(vic, att, o) {
     vic.dead = true; state.over = true; vic.hp = 0; cancelAct(vic, true);
-    state.slow = 1.4;
-    startAct(vic, function* (f) { f.kv.set(Math.sin(att.r.yaw), Math.cos(att.r.yaw)).multiplyScalar(14); play(f, 'Death01', { speed: 0.9, hold: true, fade: 0.05 }); yield 0.45; f.lying = true; yield 99; }, 'dead');
+    state.slow = o.burnout?.28:1.4;
+    startAct(vic, function* (f) { f.kv.set(Math.sin(att.r.yaw), Math.cos(att.r.yaw)).multiplyScalar(o.burnout?0:14); play(f, 'Death01', { speed: o.burnout?1.65:.9, hold: true, fade: 0.05 }); yield 0.45; f.lying = true; yield 99; }, 'dead');
     audio.boom(); hud.flash('#fff', 0.7);
     state.wins[att.side]++;
     state.result={winner:att,age:0,final:state.wins[att.side]===2};
     hud.round(state.round,state.wins);
-    hud.banner('KO',`Round ${state.round} · ${att.info.name} wins`,[],att.human?'#ffd34d':'#ff6a5e');
+    hud.banner(o.burnout?'BURNOUT':'KO',`Round ${state.round} · ${att.info.name} wins`,[],att.human?'#ffd34d':'#ff6a5e');
   }
   function finishRound(dt){
     const result=state.result;
@@ -350,7 +364,7 @@ export function createCombat(ctx) {
     if (o.kind === 'light') {
       f.kv.addScaledVector(o.dir, o.kb * 6);
       play(f, (state.t * 7 | 0) % 2 ? 'Hit_Head' : 'Hit_Chest', { speed: 1.25, fade: 0.03 });
-      yield o.stun??0.3; stopAnim(f, 0.1); return;
+      yield o.stun??.4; stopAnim(f, 0.1); return;
     }
     f.kv.copy(o.dir).multiplyScalar(o.kb * 4.5);
     const up = o.up || (o.kind === 'slam' ? 0 : 0);
@@ -384,7 +398,9 @@ export function createCombat(ctx) {
     audio.whoosh(1.4);
     yield s.hit / s.speed;
     if(f.id!=='miku')fx.slash(chest(f,_a),f.r.yaw,col(f.def.aura,2),f.comboIdx===1?-1:1);
-    const res = melee(f, o, 2.15*scale(f), 62, { dmg: s.dmg, kind: s.kind, kb: s.kb, color: f.def.aura.clone().multiplyScalar(2.2) });
+    const lift=f.comboIdx===2;
+    const res = melee(f, o, (f.adult?3.5:2.32)*scale(f), 68, {
+      dmg:s.dmg,kind:lift?'launch':'light',kb:lift?.53:.14,up:lift?5.15:0,juggle:lift,color: f.def.aura.clone().multiplyScalar(2.2) });
     if(f.id==='miku' && f.awT>0){
       fx.slash(chest(f,_a),f.r.yaw,col(0x39faff,2.1),f.comboIdx===1?-1:1);
       if(res==='hit' && ++f.beats%4===0){
@@ -393,9 +409,10 @@ export function createCombat(ctx) {
       }
     }
     f.hitLanded = res === 'hit';
-    yield Math.max(0.05, s.dur - s.hit / s.speed);
-    // brief cancel window for the next chain link
-    if (f.comboIdx < 2) { f.wantWin = 0.18; yield 0.05; }
+    yield .073;
+    f.act.recover=true;
+    yield Math.max(0.05, s.dur - s.hit / s.speed - .073);
+
   }
   function snapFaceSoft(f) { const o = oppOf(f); f.r.targetYaw = faceTo(f.r, o.r.anchor.x, o.r.anchor.y); const d = Math.abs(wrapAngle(f.r.targetYaw - f.r.yaw)); if (d < 1.3) f.r.yaw = f.r.targetYaw; }
   function melee(att, vic, range, halfAng, o) {
@@ -467,7 +484,7 @@ export function createCombat(ctx) {
       if (beamTick(f, beam, o2, dir, mid, len, beam.radius)) {
         if (!hitDone) { hitDone = true; hit(f, o2, { dmg: 1750 * (1 + 0.7 * c), kind: 'launch', kb: 5, color: col(0x9fe0ff, 3), shake: 0.35, hs: 0.1, melee: false, noArmor: true, dir: V2(dir.x, dir.z).normalize() }); }
         else if (t > 0.2 && Math.floor(t * 10) !== Math.floor((t - dt) * 10)) hit(f, o2, { dmg: 90, kind: 'light', kb: 0, melee: false, shake: 0.12, hs: 0.0, color: col(0x9fe0ff, 3) });
-        if (!o2.dead) o2.kv.addScaledVector(V2(dir.x, dir.z), 22 * dt);
+        if (!o2.dead && !o2.adult) o2.kv.addScaledVector(V2(dir.x, dir.z), 22 * dt);
         chest(o2, _d); if (Math.random() < 0.8) fx.burst(_d, 3, 5, col(0xcfeeff, 3), 0.4, 0.14);
       }
     });
@@ -500,7 +517,7 @@ export function createCombat(ctx) {
       yield ht / (sp * 1.35);
       snapFace(f);
       const res = melee(f, o, 2.5, 80, { dmg: 330, kind: i === 0 ? 'launch' : 'light', up: i === 0 ? 3.0 : 0, juggle: true, kb: 0.3, color: col(0xffb440, 3), hs: 0.04, shake: 0.12, dir: V2(Math.sin(f.r.yaw), Math.cos(f.r.yaw)) });
-      if (res === 'hit') { hits++; chest(o, _a); fx.ring(_a, fwdDir3(f, _b), col(0xff9020, 2.4), 0.2, 1.7, 0.25); fx.burst(_a, 14, 6, col(0xffc860, 3), 0.4, 0.12); if (o.air > 0.1 || o.juggle) { o.vy = Math.max(o.vy, 1.3); o.jugT = 0.5; } }
+      if (res === 'hit') { hits++; chest(o, _a); fx.ring(_a, fwdDir3(f, _b), col(0xff9020, 2.4), 0.2, 1.7, 0.25); fx.burst(_a, 14, 6, col(0xffc860, 3), 0.4, 0.12); }
       else if (i === 0) break;
       yield 0.1;
     }
@@ -510,7 +527,7 @@ export function createCombat(ctx) {
       yield 0.2;
       snapFace(f);
       const res = melee(f, o, 2.6, 90, { dmg: 780, kind: 'slam', juggle: false, kb: 1.4, color: col(0xff8a30, 3.4), hs: 0.14, shake: 0.5, dir: V2(Math.sin(f.r.yaw), Math.cos(f.r.yaw)) });
-      if (res === 'hit') { o.vy = -20; o.jugT = 0; o.juggle = false; fx.ring(chest(o, _a), _b.set(0, 1, 0), col(0xffa040, 2), 0.3, 3, 0.4); }
+      if (res === 'hit' && !o.adult) { o.vy = -20; o.jugT = 0; o.juggle = false; fx.ring(chest(o, _a), _b.set(0, 1, 0), col(0xffa040, 2), 0.3, 3, 0.4); }
       yield 0.2;
     }
     yield 0.2;
@@ -711,13 +728,13 @@ export function createCombat(ctx) {
     for (const [clip, ht, dm] of [['Punch_Cross', 0.3, 520], ['Melee_Hook', 0.27, 560]]) {
       play(f, clip, { speed: 2.2, fade: 0.03 }); audio.whoosh(2.2); yield ht / 2.2; snapFace(f); f.air = lerp(f.air, Math.max(0, o.air - 0.2), 0.6);
       melee(f, o, 3, 120, { dmg: dm, kind: 'light', juggle: true, kb: 0.2, color: col(0xcab0ff, 3.2), hs: 0.05, shake: 0.15 });
-      o.vy = Math.max(o.vy, 1.6); o.jugT = 0.5; chest(o, _a); fx.ring(_a, fwdDir3(f, _b), col(0xb090ff, 2.4), 0.2, 1.6, 0.3); yield 0.1;
+      if(!o.adult)o.vy = Math.max(o.vy, 1.6); o.jugT = 0.5; chest(o, _a); fx.ring(_a, fwdDir3(f, _b), col(0xb090ff, 2.4), 0.2, 1.6, 0.3); yield 0.1;
     }
     // downward smash
     play(f, 'OverhandThrow', { speed: 2.0, fade: 0.04 }); yield 0.22; snapFace(f);
     o.juggleHold = false;
     const r2 = melee(f, o, 3.2, 120, { dmg: 880, kind: 'slam', kb: 1.5, color: col(0xcab0ff, 3.6), hs: 0.14, shake: 0.6, dir: V2(Math.sin(f.r.yaw), Math.cos(f.r.yaw)) });
-    if (r2 === 'hit') { o.vy = -20; o.jugT = 0; o.juggle = false; }
+    if (r2 === 'hit' && !o.adult) { o.vy = -20; o.jugT = 0; o.juggle = false; }
     const a2 = f.air; yield* during(f, 0.25, (t, dt, u) => { f.air = lerp(a2, 0, u*u); });
     f.air = 0; yield 0.3;
   }
@@ -761,7 +778,7 @@ export function createCombat(ctx) {
       if (beamTick(f, beam, o2, dir3, mid, len, beam.radius)) {
         if (!hitDone) { hitDone = true; hit(f, o2, { dmg: 4300, kind: 'launch', up: 3, kb: 12, color: col(0xe0d0ff, 3.6), shake: 1, hs: 0.16, melee: false, noArmor: true, dir: V2(dir3.x, dir3.z).normalize() }); }
         else if (Math.floor(t * 8) !== Math.floor((t - dt) * 8)) hit(f, o2, { dmg: 140, kind: 'light', kb: 0, melee: false, shake: 0.2, hs: 0, color: col(0xe0d0ff, 3) });
-        if (!o2.dead) o2.kv.addScaledVector(V2(dir3.x, dir3.z), 24 * dt);
+        if (!o2.dead && !o2.adult) o2.kv.addScaledVector(V2(dir3.x, dir3.z), 24 * dt);
       }
     });
     beam.kill(); camFx.frame(0); setSpec(f, SP.garouBoth, 0, 8);
@@ -769,30 +786,54 @@ export function createCombat(ctx) {
     f.air = 0; yield 0.2;
   }
 
-  const SKILLS = { miku:idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,groundAt,snapFace}), goku: [gKame, gMeteor, gInstant, gSpirit], garou: [gWater, gFission, gGate, gSerious] };
+  const nen=nenKit({...ctx,hit,moveBy,groundAt,play,camFx,audio,onCancel,oppOf,dist,snapFace,teleport,setVis,setSpec,announce});
+  const SKILLS = {gon:nen.base, miku:idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,groundAt,snapFace}), goku: [gKame, gMeteor, gInstant, gSpirit], garou: [gWater, gFission, gGate, gSerious] };
 
   const ultimate=ultimateKit({...ctx,state,audio,play,oppOf,groundAt,moveBy,teleport,hit,onCancel,snapFace,dist,cancelAct,announce});
   const modes=awakenedMoves({...ctx,audio,state,hit,play,snapFace,oppOf,dist,moveBy,teleport,groundAt,
     onCancel,cancelAct,setSpec,clearSpec,SP,setVis,announce,handsMid,gSpirit});
-  const ultimates={goku:modes.goku,garou:modes.garou,miku:ultimate.skills};
+  const ultimates={gon:nen.adult,goku:modes.goku,garou:modes.garou,miku:ultimate.skills};
   function switchSet(f,enabled){
     f.ultimate=enabled;
-    f.skills=enabled?(f.id==='miku'?setlist:awakened[f.id]):f.info.skills;
+    f.skills=enabled?(f.id==='gon'?vows:f.id==='miku'?setlist:awakened[f.id]):f.info.skills;
     f.cdT=f.skills.map(s=>s.cd);f.cd.fill(0);if(f.queue)f.queue.length=0;
     if(f.human)hud.setSkills(f.skills,enabled);
   }
   /* ---------- awakening ---------- */
+  const inIntro=()=>F.miku.intro!=null || F.gon.intro!=null;
+  function hunterIntro(f,dt){
+    const t=f.intro+dt;
+    state.delta=dt;
+    if(f.intro<1.48 && t>=1.48){
+      const pos=_a.set(f.r.anchor.x,groundAt(f)+.07,f.r.anchor.y);
+      fx.ring(pos,_b.set(0,1,0),col(0xf6fbff,3),.2,6,.6);
+      fx.groundBurst(pos,58,11,col(0xc3d0ff,2),.57,.18);
+      fx.light(pos,0xf0fbff,18,.26,11);
+      camFx.shake(.67);camFx.fov(-5);audio.drop();audio.boom();
+    }
+    f.intro=t;fx.update(dt);
+    if(t>=2.32){
+      f.intro=null;f.inv=0;f.adult=true;f.awT=ACTIVE_SECONDS;
+      switchSet(f,true);releaseInputs();hud.show(true);
+      hud.setHP(f.side,f.hp,f.max,true);announce(f,f.def.awakeName);
+    }
+  }
   function awaken(f) {
-    if (!state.active || F.miku.intro!=null || f.dead || state.over || f.aw < f.required || f.awT > 0) return;
-    if(f.id==='miku'){
-      if(f.intro!=null || f.act || f.air>.05)return;
+    if (!state.active || inIntro() || f.dead || state.over || f.aw < f.required || f.awT > 0) return;
+    if(f.act || f.air>.05)return;
+    if(f.id==='gon'){
+      if(f.hp>3000)f.hp=f.max=3000;
+    }else{
+      f.max=f.info.health+1000;
+      f.hp=Math.min(f.max,f.hp+1000);
+    }
+    if(f.id==='miku' || f.id==='gon'){
       releaseInputs();setGuard(f,false);
-      f.beats=0;f.intro=0;f.inv=2.8;f.r.speed=0;f.evade=f.dash=null;
+      f.beats=0;f.intro=0;f.inv=f.id==='gon'?2.32:2.8;f.r.speed=0;f.evade=f.dash=null;
       f.kv.set(0,0);f.vy=0;f.aw=0;f.wantBasic=0;f.requestDash=false;
       snapFace(f);hud.show(false);audio.rise();
       return;
     }
-    if(f.act || f.air>.05)return;
     setGuard(f,false);snapFace(f);
     f.awT=ACTIVE_SECONDS;f.aw=0;f.inv=.58;f.kv.set(0,0);f.evade=null;
     switchSet(f,true);announce(f,f.def.awakeName);
@@ -821,12 +862,12 @@ export function createCombat(ctx) {
       for(let i=0;i<3;i++)fx.ring(base,up,col(i===1?0xe12885:0x39c5bb,2),.34,5+i*2,.46+i*.18);
       fx.music.impact(base,true);fx.light(base,0x39c5bb,22,.38,10);
       camFx.shake(.86);audio.drop();
-      if(dist(f,enemy)<6.5){
+      if(!enemy.adult && dist(f,enemy)<6.5){
         cancelAct(enemy);setGuard(enemy,false);
         enemy.kv.copy(enemy.r.anchor).sub(f.r.anchor).normalize().multiplyScalar(15);
       }
     }
-    if(t>=1.9){
+    if(!enemy.adult && t>=1.9){
       moveBy(enemy,enemy.kv.x*dt,enemy.kv.y*dt);enemy.kv.multiplyScalar(Math.exp(-5*dt));
     }
     f.intro=t;fx.update(dt);
@@ -842,23 +883,23 @@ export function createCombat(ctx) {
     camFx.shake(.58);
     const dir=V2(target.r.anchor.x-pos.x,target.r.anchor.y-pos.z);
     if(dir.lengthSq()<.001) fwdV(owner,dir);
-    hit(owner,target,{dmg:950,kind:'launch',up:5,kb:4,melee:false,dir:dir.normalize()});
+    hit(owner,target,{mine:true,dmg:950,kind:'launch',up:5,kb:4,melee:false,dir:dir.normalize()});
   });
   function plant(){
-    if(state.active && F.miku.intro==null && !state.over && mine.plant(F[state.p1]))audio.charge(.32);
+    if(state.active && !inIntro() && !state.over && mine.plant(F[state.p1]))audio.charge(.32);
   }
 
   /* ---------- input ---------- */
   function trySkill(f, i) {
     if (f.blocking || f.dead || state.over || f.cd[i] > 0 || f.intro!=null) return false;
     const act = f.act;
-    if(f.id==='miku' && act?.kind==='skill'){
-      if((f.encore || f.chain+f.queue.length<4) && f.queue.length<5 &&
+    if((f.id==='miku' || f.id==='gon' && act?.connected) && act?.kind==='skill'){
+      if((f.encore || f.chain+f.queue.length<(f.id==='gon'?3:4)) && f.queue.length<5 &&
          (f.encore || !f.queue.includes(i)))f.queue.push(i);
       return false;
     }
     if (act && !(act.kind === 'basic')) return false;
-    if(f.id==='miku') f.chain=1;
+    f.chain=1;f.comboIdx=0;f.wantBasic=0;
     f.cd[i] = f.encore?0:f.cdT[i]; f.cdSetIdx = i;
     startAct(f, (f.ultimate?ultimates:SKILLS)[f.id][i], 'skill');
     f.act.skillIdx = i;f.act.ultimate=f.ultimate;
@@ -869,7 +910,7 @@ export function createCombat(ctx) {
   const directions={w:[0,1],arrowup:[0,1],s:[0,-1],arrowdown:[0,-1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0]};
   const keyDown = e => {
     if (!state.active || e.repeat) return; const p = F[state.p1]; if (!p) return; const k = e.key.toLowerCase();
-    if(F.miku.intro!=null)return;
+    if(inIntro())return;
     // Preserve taps shorter than a render frame. Save the direction even when
     // the second keyup arrives before the next simulation step.
     if(directions[k]){
@@ -920,7 +961,12 @@ export function createCombat(ctx) {
       if (free && !f.stun) {
         const ready = i => f.cd[i] <= 0;
         const r = Math.random();
-        if(f.ultimate && f.id!=='miku'){
+        if(f.id==='gon'){
+          const order=f.adult?(d<7?[3,1,2,0]:[0,3]):d<2.6?[2,1,3,0]:d<8?[0,3,2]:[3];
+          const slot=order.find(ready);
+          if(slot!==undefined)trySkill(f,slot);
+          else if(d<2.4)f.wantBasic=.3;
+        }else if(f.ultimate && f.id!=='miku'){
           const order=f.id==='goku'?(d<2.4?[2,0,1,3]:[0,1,3]):(d<4?[0,2,1,3]:[1,3,2,0]);
           const slot=order.find(ready);
           if(slot!==undefined)trySkill(f,slot);
@@ -952,7 +998,8 @@ export function createCombat(ctx) {
     if (!state.active) return;
     state.t = t;
     if(state.over && (!state.result || finishRound(dtReal))){state.delta=0;return;}
-    if(F.miku.intro!=null){introStep(F.miku,dtReal);return;}
+    if(F.gon.intro!=null){hunterIntro(F.gon,dtReal);return;}
+    if(inIntro()){introStep(F.miku,dtReal);return;}
     // time scale: hitstop + KO slow-mo
     const frozen=Math.min(state.hs,dtReal);
     state.hs-=frozen;
@@ -960,17 +1007,26 @@ export function createCombat(ctx) {
     if (dt<=0) { state.delta=0; return; }
     if (state.slow > 0) { state.slow -= dtReal; dt *= 0.3; }
     state.delta=dt;
+    // Resolve expiry before either player can act, independent of player order.
+    const hunter=F.gon;
+    if(!state.over && hunter.adult && hunter.awT<=dt+1e-8){
+      hunter.awT=0;hunter.evade=null;hunter.kv.set(0,0);hunter.vy=-9;
+      kill(hunter,oppOf(hunter),{burnout:true});
+      nen.burnout(hunter);
+    }
     for (const id of [state.p1, state.p2]) {
       const f = F[id], r = f.r, o = oppOf(f);
       f.dt = dt;
       advanceBpm(f,dt);
       // timers
       f.inv = Math.max(0, f.inv - dt); f.comboT = Math.max(0, f.comboT - dt); if (f.comboT === 0 && !f.act) f.comboIdx = 0; f.wantBasic = Math.max(0, f.wantBasic - dt); f.jugT = Math.max(0, (f.jugT || 0) - dt);
-      const rate = f.awT > 0 ? 1.6 : 1;
+      const rate = f.awT > 0 && !f.adult ? 1.6 : 1;
       for (let i = 0; i < 4; i++) if (f.cd[i] > 0) f.cd[i] = Math.max(0, f.cd[i] - dt * rate);
       if(f.awT>0 && !state.over){
         f.awT=Math.max(0,f.awT-dt);
-        if(!f.awT && f.ultimate)switchSet(f,false);
+        if(!f.awT && f.ultimate){
+          f.max=f.info.health;f.hp=Math.min(f.hp,f.max);switchSet(f,false);
+        }
       }
       // inputs
       let mx = 0, mz = 0;
@@ -998,23 +1054,23 @@ export function createCombat(ctx) {
         if (a) { mx = a.mx; mz = a.mz; if (f.ai.hold > 0) { f.held[0] = true; f.ai.hold -= dt; if (f.ai.hold <= 0) f.held[0] = false; } }
       }
       if(f.intro!=null)return;
+      if(f.act?.kind==='basic' && f.act.recover && f.wantBasic>0 && f.comboIdx<2)cancelActDone(f);
       // start basic
       const free = !f.act && !f.dead && !state.over;
       if (free && f.wantBasic > 0) { f.wantBasic = 0; startAct(f, gBasic, 'basic'); }
-      else if (f.act && f.act.kind === 'basic' && f.wantBasic > 0 && f.wantWin > 0) { /* chain: handled when gen ends */ }
-      if (f.wantWin > 0) f.wantWin -= dt;
+
       // movement
       const canMove = !f.act && !f.dead && !state.over;
       const mag = Math.min(1, Math.hypot(mx, mz));
-      const speedMax = r.speedMax * (f.domainSlow?.33:1) * (f.blocking?.28:1) * (f.awT > 0 ? 1.2 : 1);
+      const speedMax = (f.adult?8.2:r.speedMax) * (f.domainSlow?.33:1) * (f.blocking?.28:1) * (f.awT > 0 ? 1.2 : 1);
       if(!state.over && advanceDash(f,mx,mz,dt,{moveBy,groundAt,fx,audio,cancelAct})){
         r.targetYaw=faceTo(r,o.r.anchor.x,o.r.anchor.y);
       }else if (canMove && mag > 0.05) {
-        r.speed += (mag * speedMax - r.speed) * (1 - Math.exp(-dt * 8));
+        r.speed += (mag * speedMax - r.speed) * (1 - Math.exp(-dt * 17));
         const nx = mx / mag, nz = mz / mag; r.targetYaw = faceTo(r, o.r.anchor.x, o.r.anchor.y);
         moveBy(f, nx * r.speed * dt, nz * r.speed * dt);
       } else {
-        r.speed += (0 - r.speed) * (1 - Math.exp(-dt * 10));
+        r.speed += (0 - r.speed) * (1 - Math.exp(-dt * 19));
         if (canMove) r.targetYaw = faceTo(r, o.r.anchor.x, o.r.anchor.y);
       }
       if (f.act && f.lock) r.targetYaw = faceTo(r, o.r.anchor.x, o.r.anchor.y);
@@ -1024,7 +1080,15 @@ export function createCombat(ctx) {
         f.dash.t=Math.max(0,before-dt);
         const stride=.14*(outExpo(1-f.dash.t/.14)-outExpo(1-before/.14));
         moveBy(f,f.dash.v.x*stride,f.dash.v.y*stride); }
-      if (f.kv.lengthSq() > 0.0004) { moveBy(f, f.kv.x * dt, f.kv.y * dt); f.kv.multiplyScalar(Math.exp(-dt * 4.5)); }
+      if(f.wallBounce>0){
+        f.wallBounce-=dt;
+        if(!walkable(r.anchor.x+f.kv.x*dt,r.anchor.y+f.kv.y*dt)){
+          f.wallBounce=0;f.kv.multiplyScalar(-.62);f.vy=5.6;f.air=Math.max(.05,f.air);
+          fx.ring(chest(f,_a),fwdDir3(f,_b),col(0xffcc55,2),.16,2,.28);
+          hitstop(.043);camFx.shake(.27);audio.hit(true);
+        }
+      }
+      if (f.kv.lengthSq() > 0.0004) { moveBy(f, f.kv.x * dt, f.kv.y * dt); f.kv.multiplyScalar(Math.exp(-dt * 5.3)); }
       // vertical
       if (!f.airManual) {
         if (f.juggle && (f.jugT > 0 || f.juggleHold)) { f.vy *= Math.exp(-dt * 3); f.vy -= 2.2 * dt; if (f.juggleHold) f.vy = Math.max(f.vy, -0.5); }
@@ -1032,7 +1096,8 @@ export function createCombat(ctx) {
         if (f.air > 0 || f.vy > 0) { f.air += f.vy * dt; if (f.air <= 0) { f.air = 0; if (f.vy < 0) f.vy = 0; } }
       }
       // action
-      const pace=f.act?.ultimate?1:(f.act?.kind==='basic'||f.act?.kind==='skill')?scale(f):1;
+      const pace=f.act?.kind==='basic'?(f.adult?1.62:1.27)*scale(f):
+        f.act?.kind==='skill' && !f.act.ultimate?1.08*scale(f):1;
       if(f.beatPose?.slot===4)f.beatPose.u=Math.min(1,f.beatPose.u+dt*pace/.36);
       runAct(f,dt*pace);
       // sync to rig
@@ -1067,7 +1132,7 @@ export function createCombat(ctx) {
     const carried=Object.fromEntries(Object.values(F).map(f=>[f.id,nextRound && !f.awT && f.intro==null?f.aw:0]));
     mine.reset(); fx.clear(); camFx.frame(0);
     for(const f of Object.values(F)){f.blocking=f.touchGuard=false;f.tapped=undefined;Object.assign(f,{evade:null,flick:null,stickHeld:false,keyTap:null,dashHeading:null,dashCD:0,requestDash:false});}
-    for (const id of Object.keys(F)) { const f = F[id]; cancelAct(f, true); Object.assign(f, { hp: f.max, aw: carried[id], wantWin:0, counterTrig:null, noPush:false, holdPct:0, jugT:0, awT: 0, cd: [0, 0, 0, 0], kv: V2(), vy: 0, air: 0, lock: false, lying: false, counter: false, armor: false, airManual: false, juggle: false, juggleHold: false, comboIdx: 0, comboT: 0, wantBasic: 0, held: [false, false, false, false], anim: null, prev: null, spec: null, specW: 0, dead: false, dash: null, ai: { t: 0.8, hold: 0 }, visible: true, inv: 0.1 }); f.r.c.wrap.visible = true; f.r.air = 0; f.r.lying = false; }
+    for (const id of Object.keys(F)) { const f = F[id]; cancelAct(f, true); Object.assign(f, { hp:f.info.health,max:f.info.health,intro:null,adult:false,burnt:false,wallBounce:0,queue:[],chain:0,aw: carried[id], counterTrig:null, noPush:false, holdPct:0, jugT:0, awT: 0, cd: [0, 0, 0, 0], kv: V2(), vy: 0, air: 0, lock: false, lying: false, counter: false, armor: false, airManual: false, juggle: false, juggleHold: false, comboIdx: 0, comboT: 0, wantBasic: 0, held: [false, false, false, false], anim: null, prev: null, spec: null, specW: 0, dead: false, dash: null, ai: { t: 0.8, hold: 0 }, visible: true, inv: 0.1 }); f.r.c.wrap.visible = true; f.r.air = 0; f.r.lying = false; }
     F.miku.intro=null;resetIdol(F.miku);
     for(const f of Object.values(F)){
       f.human=false;switchSet(f,false);
@@ -1082,7 +1147,7 @@ export function createCombat(ctx) {
     hud.setAwaken(F[p1].aw/F[p1].required,F[p1].aw>=F[p1].required?'ready':'charging');
     hud.show(true); hud.clearBanner();
   }
-  function stop() { F.miku.intro=null; mine.reset(); camFx.frame(0); state.active = false; for (const id of Object.keys(F)) { cancelAct(F[id], true); F[id].anim = F[id].prev = null; F[id].spec = null; F[id].r.air = 0; F[id].r.lying = false; F[id].r.c.wrap.visible = true; } fx.clear(); hud.show(false); }
+  function stop() { F.gon.intro=F.miku.intro=null;F.gon.adult=F.gon.burnt=false; mine.reset(); camFx.frame(0); state.active = false; for (const id of Object.keys(F)) { cancelAct(F[id], true); F[id].anim = F[id].prev = null; F[id].spec = null; F[id].r.air = 0; F[id].r.lying = false; F[id].r.c.wrap.visible = true; } fx.clear(); hud.show(false); }
 
   /* QA hooks: ?cast=<slot 1-4> (P1)  ?cast2=<slot> (P2)  ?hold=<seconds> keeps the key down */
   function qa(Q) {
@@ -1098,9 +1163,9 @@ export function createCombat(ctx) {
 
   return {
     step(t, dt) { if (state.active && state.qaPending) { } baseStep(t, dt); const p = F[state.p1]; if (p && p.qaHold !== undefined) { p.qaHold -= dt; if (p.qaHold <= 0) { p.held.fill(false); p.qaHold = undefined; } } },
-    dash(){if(state.active && F.miku.intro==null)F[state.p1].requestDash=true;},
+    dash(){if(state.active && !inIntro())F[state.p1].requestDash=true;},
     afterPose(){
-      if(state.over || F.miku.intro!=null)return;
+      if(state.over || inIntro())return;
       modes.afterPose(F.goku);
       if(!state.over)modes.afterPose(F.garou);
       if(!state.over)ultimate.afterPose(F.miku);

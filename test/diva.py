@@ -37,14 +37,14 @@ with sync_playwright() as pw:
         ev('__render()')
         if os.getenv('SHOTS'):
             page.screenshot(path=os.path.join(os.environ["SHOTS"],name+".jpg"))
-    for who in ['miku','goku','garou']:
+    for who in ['miku','goku','garou','gon']:
         for key,axis,sign in [('w','y',-1),('s','y',1),('a','x',-1),('d','x',1)]:
             ev('id=>start(id,7)',who)
             ev('window.initial=p.r.anchor.clone()')
             page.keyboard.down(key)
             page.keyboard.press('q')
             ev('tick(1)')
-            assert ev('p.inv>0 && p.dashCD===2.5')
+            assert ev('p.inv>0 && p.dashCD===(p.id==="miku"?2.5:1.65)')
             ev('tick(14)')
             page.keyboard.up(key)
             assert ev(f'(p.r.anchor.{axis}-initial.{axis})*{sign}>3 && d.walkable(...p.r.anchor.toArray())')
@@ -57,7 +57,7 @@ with sync_playwright() as pw:
         ev(f'tick({n})')
         print('intro',ev('[p.intro,p.awT,p.inv,enemy.r.anchor.y,d.camera.position.toArray()]'))
         render('intro'+str(i))
-    assert ev('!p.intro && p.awT>23 && enemy.hp===hp && enemy.r.anchor.y<0 && p.hp===30000')
+    assert ev('!p.intro && p.awT>23 && enemy.hp===hp && enemy.r.anchor.y<0 && p.hp===6000')
     assert not errors
     assert ev("p.ultimate && document.querySelector('#row button').getAttribute('aria-label')==='World is Mine'")
     ev('tick(1450)')
@@ -97,7 +97,7 @@ with sync_playwright() as pw:
         print('slot',slot,ev('[enemy.max-enemy.hp,p.act?.kind,p.air,p.bpm,enemy.domainSlow]'))
         assert ev('enemy.hp<enemy.max && !p.act && !p.air && !enemy.domainSlow')
     ev("wake();c.skillDown(2);tick(74)")
-    assert ev('!p.counter && p.hp===30000')
+    assert ev('!p.counter && p.hp===6000')
     ev("wake();c.skillDown(3);tick(44);enemy.visible=false;tick(25)")
     assert ev('!p.laser.contact && enemy.hp===enemy.max && p.laser.aim.dot(d.camera.getWorldDirection(new d.THREE.Vector3()))>.99')
     ev("start('miku',3);tick(5)")
