@@ -184,6 +184,12 @@ export function createCombat(ctx) {
       }
     }
   }
+  // Sweep rushes in small steps so even a slow frame respects the arena edge.
+  function approach(f,x,z){
+    const dx=x-f.r.anchor.x,dz=z-f.r.anchor.y;
+    const n=Math.ceil(Math.hypot(dx,dz)/.16);
+    for(let i=0;i<n;i++)moveBy(f,dx/n,dz/n);
+  }
   function teleport(f, x, z) {
     for (const [ox, oz] of [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) if (walkable(x + ox, z + oz)) { f.r.anchor.set(x + ox, z + oz); return true; }
     return false;
@@ -262,7 +268,7 @@ export function createCombat(ctx) {
   function hit(att, vic, o) {
     if (vic.dead || state.over || inIntro()) return 'miss';
     if(vic.deflect && att.act?.projectiles?.some(b=>!b.dead) && o.melee===false)return 'miss';
-    if (vic.inv > 0) return 'miss';
+    if (vic.lying || vic.inv > 0) return 'miss';
     const wasGuarded=vic.blocking;
     if (vic.blocking) {
       const delta=wrapAngle(faceTo(vic.r,att.r.anchor.x,att.r.anchor.y)-vic.r.yaw);
@@ -284,7 +290,7 @@ export function createCombat(ctx) {
     if (vic.counter && (vic.id==='miku' || o.melee !== false)) { vic.counterTrig = att; hitstop(.04); fx.light(chest(vic,_a),0x88eaff,6,.16,5); fx.ring(chest(vic, _a), _b.set(0, 0, 1).applyAxisAngle(_c.set(0, 1, 0), vic.r.yaw), col(0x7fe8ff, 2), 0.3, 2.2, 0.4); fx.burst(_a, 24, 5, col(0x9fe8ff, 2), 0.5, 0.12); audio.ding(); camFx.shake(0.15); hud.floatText(...Object.values(project(_a)), 'COUNTER', 'txt'); return 'countered'; }
     // Scale the legacy triple-HP pools against a 15k benchmark. Smaller pools
     // take the full flat buff, preserving the glass-cannon tradeoff.
-    const power=1.7*Math.max(1,vic.info.health/15000)*scale(att)*(att.adult?1.62:att.awT>0?1.3:1);
+    const power=1.24*Math.max(1,vic.info.health/15000)*scale(att)*(att.adult?1.62:att.awT>0?1.3:1);
     const dmg=o.finisher?vic.hp:Math.round(o.dmg*power*(.95+Math.random()*.1));
     const fraction=Math.min(vic.hp,dmg)/vic.info.health;
     vic.hp=Math.max(0,vic.hp-dmg);vic.lastHitT=state.t;
@@ -373,8 +379,10 @@ export function createCombat(ctx) {
     play(f, 'Hit_Knockback', { speed: o.juggle || up ? 0.22 : 1.0, from: o.juggle || up ? 0.1 : 0, fade: 0.04, hold: true });
     f.jugT = 0.5;
     if (o.juggle) f.juggle = true;
-    yield 0.16;
-    yield { until: () => f.air <= 0.001 && f.vy <= 0.01 && !f.juggleHold, max: 3 };
+    // A close slam can land in less than one animation frame.
+    if(f.air>.001 || f.vy>.01 || f.juggleHold){
+      yield { until: () => f.air <= .001 && f.vy <= .01 && !f.juggleHold, max: 3 };
+    }
     // landing
     f.juggle = false;
     if (f.anim) { f.anim.t = Math.max(f.anim.t, 0.42); f.anim.speed = 1.5; }
@@ -383,9 +391,10 @@ export function createCombat(ctx) {
     audio.hit(true); camFx.shake(0.18); hitstop(.035); fx.light(_a,0xffad62,4,.15,5);
     onCancel(f,()=>{f.lying=false;});
     f.lying = true; f.kv.multiplyScalar(0.6);
-    yield 0.55; f.inv = 1.1;
-    play(f, 'LayToIdle', { speed: 1.55, fade: 0.05 });
-    yield 0.62; f.lying = false; stopAnim(f, 0.2); yield 0.18;
+    // Cover the entire fall recovery, plus a short escape window on standing.
+    yield .38;
+    play(f, 'LayToIdle', { speed: 1.85, fade: 0.045 });
+    yield .51; f.lying=false; f.inv=Math.max(f.inv,.33); stopAnim(f,.09);
   }
 
   /* ---------- basic attack ---------- */
@@ -409,7 +418,7 @@ export function createCombat(ctx) {
       }
     }
     f.hitLanded = res === 'hit';
-    yield .073;
+    yield .062;
     f.act.recover=true;
     yield Math.max(0.05, s.dur - s.hit / s.speed - .073);
 
@@ -484,7 +493,7 @@ export function createCombat(ctx) {
       if (beamTick(f, beam, o2, dir, mid, len, beam.radius)) {
         if (!hitDone) { hitDone = true; hit(f, o2, { dmg: 1750 * (1 + 0.7 * c), kind: 'launch', kb: 5, color: col(0x9fe0ff, 3), shake: 0.35, hs: 0.1, melee: false, noArmor: true, dir: V2(dir.x, dir.z).normalize() }); }
         else if (t > 0.2 && Math.floor(t * 10) !== Math.floor((t - dt) * 10)) hit(f, o2, { dmg: 90, kind: 'light', kb: 0, melee: false, shake: 0.12, hs: 0.0, color: col(0x9fe0ff, 3) });
-        if (!o2.dead && !o2.adult) o2.kv.addScaledVector(V2(dir.x, dir.z), 22 * dt);
+        if (!o2.dead && !o2.adult && !o2.lying && !o2.inv) o2.kv.addScaledVector(V2(dir.x, dir.z), 22 * dt);
         chest(o2, _d); if (Math.random() < 0.8) fx.burst(_d, 3, 5, col(0xcfeeff, 3), 0.4, 0.14);
       }
     });
@@ -503,7 +512,7 @@ export function createCombat(ctx) {
     f.r.targetYaw = Math.atan2(dirv.x, dirv.y); f.r.yaw = f.r.targetYaw;
     camFx.fov(7);
     yield* during(f, T, (t, dt, u) => {
-      const e = u * u * (3 - 2 * u); f.r.anchor.set(start.x + dirv.x * to * e, start.y + dirv.y * to * e);
+      const e = u * u * (3 - 2 * u); approach(f,start.x + dirv.x * to * e, start.y + dirv.y * to * e);
       chest(f, _a); fx.emit(_a.x, _a.y + rnd(0.5), _a.z, -dirv.x * 6, rnd(1), -dirv.y * 6, col(0xffc060, 2.6), 0.35, 0.16);
       fx.sprite(_a, col(0xffa030, 2), 1.1, 0.16);
     });
@@ -626,7 +635,7 @@ export function createCombat(ctx) {
     }
     f.counter = false;
     const att = f.counterTrig;
-    if (!att) { stopAnim(f, 0.25); yield 0.55; return; }          // whiffed – punishable
+    if (!att) { stopAnim(f, .13); yield .32; return; }          // whiffed – punishable
     // retaliate: slip to the attacker and chop
     f.inv = 1.4; audio.warp(); hitstop(0.12);
     chest(f, _a); fx.burst(_a, 24, 6, wc, 0.5, 0.14);
@@ -668,7 +677,7 @@ export function createCombat(ctx) {
     snapFace(f); if (f.anim) { f.anim.speed = 2.1; f.anim.t = 0.24; }
     camFx.fov(8); audio.whoosh(2.4);
     yield* during(f, 0.17, (t, dt, u) => {
-      const ease=outExpo(u*.8); f.r.anchor.set(start.x + dv.x * to * ease, start.y + dv.y * to * ease); chest(f, _a);
+      const ease=outExpo(u*.8); approach(f,start.x + dv.x * to * ease, start.y + dv.y * to * ease); chest(f, _a);
       fx.emit(_a.x, _a.y + rnd(0.4), _a.z, -dv.x * 7, rnd(1), -dv.y * 7, col(0xff9a50, 2.6), 0.35, 0.18); fx.sprite(_a, col(0xff7a30, 2), 1.2, 0.15);
     });
     yield 0.05;
@@ -718,17 +727,17 @@ export function createCombat(ctx) {
     const gp = _a.set(f.r.anchor.x, groundAt(f) + 0.05, f.r.anchor.y).clone();
     fx.ring(gp, _b.set(0, 1, 0), col(0xc5a8ff, 2.6), 0.4, 7, 0.6); fx.groundBurst(gp, 40, 8, col(0xa58cff, 2.2), 0.9, 0.35); lightAt(gp.clone().setY(1.2), 0x9a7cff, 30, 0.5, 20); audio.boom(); camFx.shake(0.7);
     hitstop(.05);
-    const res = hit(f, o, { dmg: 1300, kind: 'launch', up: 9, juggle: true, kb: 1.2, color: col(0xcab0ff, 3.4), shake: 0.7, hs: 0.14, melee: false, noArmor: true, dir: V2(f.r.anchor.x - o.r.anchor.x, f.r.anchor.y - o.r.anchor.y).normalize().multiplyScalar(-1) });
+    const res = dist(f,o)>3.3?'miss':hit(f, o, { dmg: 1300, kind: 'launch', up: 9, juggle: true, kb: 1.2, color: col(0xcab0ff, 3.4), shake: 0.7, hs: 0.14, melee: false, noArmor: true, dir: V2(f.r.anchor.x - o.r.anchor.x, f.r.anchor.y - o.r.anchor.y).normalize().multiplyScalar(-1) });
     g1.kill(); g2.kill();
     if (res !== 'hit' || o.dead) { f.airManual = false; yield 0.35; return; }
     // follow up in the air
     f.airManual = true; o.juggleHold = true; onCancel(f, () => { o.juggleHold = false; });
     const a1 = f.air; audio.warp(); fx.burst(chest(f, _a), 16, 5, col(0xc5a8ff, 2.6), 0.4, 0.12);
-    yield* during(f, 0.2, (t, dt, u) => { f.air = lerp(a1, Math.max(0, o.air - 0.2), outExpo(u)); f.r.anchor.set(lerp(f.r.anchor.x, o.r.anchor.x - Math.sin(f.r.yaw) * 1.3, 0.3), lerp(f.r.anchor.y, o.r.anchor.y - Math.cos(f.r.yaw) * 1.3, 0.3)); snapFace(f); });
+    yield* during(f, 0.2, (t, dt, u) => { f.air = lerp(a1, Math.max(0, o.air - 0.2), outExpo(u)); approach(f,lerp(f.r.anchor.x, o.r.anchor.x - Math.sin(f.r.yaw) * 1.3, 0.3), lerp(f.r.anchor.y, o.r.anchor.y - Math.cos(f.r.yaw) * 1.3, 0.3)); snapFace(f); });
     for (const [clip, ht, dm] of [['Punch_Cross', 0.3, 520], ['Melee_Hook', 0.27, 560]]) {
       play(f, clip, { speed: 2.2, fade: 0.03 }); audio.whoosh(2.2); yield ht / 2.2; snapFace(f); f.air = lerp(f.air, Math.max(0, o.air - 0.2), 0.6);
-      melee(f, o, 3, 120, { dmg: dm, kind: 'light', juggle: true, kb: 0.2, color: col(0xcab0ff, 3.2), hs: 0.05, shake: 0.15 });
-      if(!o.adult)o.vy = Math.max(o.vy, 1.6); o.jugT = 0.5; chest(o, _a); fx.ring(_a, fwdDir3(f, _b), col(0xb090ff, 2.4), 0.2, 1.6, 0.3); yield 0.1;
+      const landed=melee(f, o, 3, 120, { dmg: dm, kind: 'light', juggle: true, kb: 0.2, color: col(0xcab0ff, 3.2), hs: 0.05, shake: 0.15 });
+      if(landed==='hit' && !o.adult){o.vy=Math.max(o.vy,1.6);o.jugT=.5;} chest(o, _a); fx.ring(_a, fwdDir3(f, _b), col(0xb090ff, 2.4), 0.2, 1.6, 0.3); yield 0.1;
     }
     // downward smash
     play(f, 'OverhandThrow', { speed: 2.0, fade: 0.04 }); yield 0.22; snapFace(f);
@@ -778,7 +787,7 @@ export function createCombat(ctx) {
       if (beamTick(f, beam, o2, dir3, mid, len, beam.radius)) {
         if (!hitDone) { hitDone = true; hit(f, o2, { dmg: 4300, kind: 'launch', up: 3, kb: 12, color: col(0xe0d0ff, 3.6), shake: 1, hs: 0.16, melee: false, noArmor: true, dir: V2(dir3.x, dir3.z).normalize() }); }
         else if (Math.floor(t * 8) !== Math.floor((t - dt) * 8)) hit(f, o2, { dmg: 140, kind: 'light', kb: 0, melee: false, shake: 0.2, hs: 0, color: col(0xe0d0ff, 3) });
-        if (!o2.dead && !o2.adult) o2.kv.addScaledVector(V2(dir3.x, dir3.z), 24 * dt);
+        if (!o2.dead && !o2.adult && !o2.lying && !o2.inv) o2.kv.addScaledVector(V2(dir3.x, dir3.z), 24 * dt);
       }
     });
     beam.kill(); camFx.frame(0); setSpec(f, SP.garouBoth, 0, 8);
@@ -862,12 +871,12 @@ export function createCombat(ctx) {
       for(let i=0;i<3;i++)fx.ring(base,up,col(i===1?0xe12885:0x39c5bb,2),.34,5+i*2,.46+i*.18);
       fx.music.impact(base,true);fx.light(base,0x39c5bb,22,.38,10);
       camFx.shake(.86);audio.drop();
-      if(!enemy.adult && dist(f,enemy)<6.5){
+      if(!enemy.adult && !enemy.lying && dist(f,enemy)<6.5){
         cancelAct(enemy);setGuard(enemy,false);
         enemy.kv.copy(enemy.r.anchor).sub(f.r.anchor).normalize().multiplyScalar(15);
       }
     }
-    if(!enemy.adult && t>=1.9){
+    if(!enemy.adult && !enemy.lying && t>=1.9){
       moveBy(enemy,enemy.kv.x*dt,enemy.kv.y*dt);enemy.kv.multiplyScalar(Math.exp(-5*dt));
     }
     f.intro=t;fx.update(dt);
@@ -909,7 +918,7 @@ export function createCombat(ctx) {
   function trySkillSetCD() { }
   const directions={w:[0,1],arrowup:[0,1],s:[0,-1],arrowdown:[0,-1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0]};
   const keyDown = e => {
-    if (!state.active || e.repeat) return; const p = F[state.p1]; if (!p) return; const k = e.key.toLowerCase();
+    if (!state.active || state.over || e.repeat) return; const p = F[state.p1]; if (!p) return; const k = e.key.toLowerCase();
     if(inIntro())return;
     // Preserve taps shorter than a render frame. Save the direction even when
     // the second keyup arrives before the next simulation step.
@@ -1032,7 +1041,10 @@ export function createCombat(ctx) {
       let mx = 0, mz = 0;
       if (f.human) {
         pollPad(f);
-        const guard=(keys.has('g') || keys.has('b') || f.touchGuard) && !f.act && !f.dead && !state.over && f.air<.05;
+        // Give attack and dodge presses priority over a held guard.
+        const acting=f.wantBasic>0 || f.tapped!==undefined && f.cd[f.tapped]<=0 ||
+          f.requestDash && !f.dashCD || f.evade;
+        const guard=!acting && (keys.has('g') || keys.has('b') || f.touchGuard) && !f.act && !f.dead && !state.over && f.air<.05;
         setGuard(f,!!guard);
         if(f.blocking) {
           f.wantBasic=0;
@@ -1096,7 +1108,7 @@ export function createCombat(ctx) {
         if (f.air > 0 || f.vy > 0) { f.air += f.vy * dt; if (f.air <= 0) { f.air = 0; if (f.vy < 0) f.vy = 0; } }
       }
       // action
-      const pace=f.act?.kind==='basic'?(f.adult?1.62:1.27)*scale(f):
+      const pace=f.act?.kind==='basic'?(f.adult?1.62:1.34)*scale(f):
         f.act?.kind==='skill' && !f.act.ultimate?1.08*scale(f):1;
       if(f.beatPose?.slot===4)f.beatPose.u=Math.min(1,f.beatPose.u+dt*pace/.36);
       runAct(f,dt*pace);
@@ -1147,7 +1159,7 @@ export function createCombat(ctx) {
     hud.setAwaken(F[p1].aw/F[p1].required,F[p1].aw>=F[p1].required?'ready':'charging');
     hud.show(true); hud.clearBanner();
   }
-  function stop() { F.gon.intro=F.miku.intro=null;F.gon.adult=F.gon.burnt=false; mine.reset(); camFx.frame(0); state.active = false; for (const id of Object.keys(F)) { cancelAct(F[id], true); F[id].anim = F[id].prev = null; F[id].spec = null; F[id].r.air = 0; F[id].r.lying = false; F[id].r.c.wrap.visible = true; } fx.clear(); hud.show(false); }
+  function stop() { releaseInputs();hud.clearBanner();F.gon.intro=F.miku.intro=null;F.gon.adult=F.gon.burnt=false; mine.reset(); camFx.frame(0); state.active = false; for (const id of Object.keys(F)) { cancelAct(F[id], true); F[id].anim = F[id].prev = null; F[id].spec = null; F[id].r.air = 0; F[id].r.lying = false; F[id].r.c.wrap.visible = true; } fx.clear(); hud.show(false); }
 
   /* QA hooks: ?cast=<slot 1-4> (P1)  ?cast2=<slot> (P2)  ?hold=<seconds> keeps the key down */
   function qa(Q) {

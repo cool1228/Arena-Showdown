@@ -1,3 +1,4 @@
+import {bindPress,resetPointers} from './pointers.js';
 import { ROSTER, ELEMENTS, LOCKED_BEFORE, LOCKED_AFTER } from './roster.js';
 
 const ICONS = {
@@ -99,14 +100,14 @@ const CSS = `
 
 /* prompts */
 .prompts{position:absolute;left:0;right:0;bottom:clamp(14px,3vh,28px);display:flex;justify-content:center;gap:clamp(14px,3vw,38px);font-size:15px;font-weight:600;letter-spacing:.08em}
-.prompts button{all:unset;cursor:pointer;pointer-events:auto;display:flex;align-items:center;gap:8px;color:var(--ink);opacity:.85;transition:opacity .2s,transform .2s}
+.prompts button{all:unset;touch-action:manipulation;cursor:pointer;pointer-events:auto;display:flex;align-items:center;gap:8px;color:var(--ink);opacity:.85;transition:opacity .2s,transform .2s}
 .prompts button:hover{opacity:1;transform:translateY(-1px)}
 .prompts button:focus-visible{outline:2px solid var(--cy);outline-offset:4px}
 .prompts small{font-size:11px;color:var(--dim);letter-spacing:.1em}
 
 /* versus plates */
 .vs{position:absolute;inset:0;opacity:0;transition:opacity .8s .5s;pointer-events:none}
-#ui.versus .vs{opacity:1}
+#ui.versus .vs{opacity:1;transition:opacity .18s}
 .plate{position:absolute;bottom:clamp(26px,6vh,64px);display:flex;flex-direction:column;gap:2px;min-width:clamp(150px,18vw,260px);padding:10px 22px 12px;
   background:linear-gradient(90deg,rgba(4,14,22,.82),rgba(4,14,22,.25));border-top:2px solid var(--c)}
 .plate.l{left:clamp(14px,4vw,64px);clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,0 100%)}
@@ -143,7 +144,7 @@ const CSS = `
   .ab{padding:2px 9px;font-size:13px;gap:6px}
   .panel .hide-s,.panel .res{display:none}
   .strip{bottom:34px;height:clamp(64px,24vh,92px)}
-  .prompts{bottom:6px;font-size:11px;gap:16px}.prompts small{display:none}
+  .prompts{bottom:1px;font-size:11px;gap:10px}.prompts button{min-height:30px;padding:0 3px}.prompts small{display:none}
   .btn{width:16px;height:16px;font-size:10px}
   .plate{bottom:10px;min-width:130px;padding:6px 16px 8px}.plate b{font-size:18px}
   .vsback{display:none}
@@ -155,11 +156,11 @@ const CSS = `
 }
 .joy{display:none;position:absolute;left:max(28px,env(safe-area-inset-left));bottom:28px;width:128px;height:128px;border-radius:50%;
   background:rgba(8,24,36,.35);border:1.5px solid rgba(95,227,255,.4);pointer-events:auto;touch-action:none}
-.joy i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;background:rgba(95,227,255,.4);border:1.5px solid var(--cy)}
+.joy i{pointer-events:none;position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;background:rgba(95,227,255,.4);border:1.5px solid var(--cy)}
 .hint{position:absolute;left:50%;transform:translateX(-50%);bottom:clamp(30px,5.2vh,46px);font-size:12px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase;white-space:nowrap}
 @media (max-width:1180px){.hint{display:none}}
-@media (pointer:coarse){#ui.versus .joy{display:block}.hint{display:none}.vsback{bottom:auto;top:10px}}
-@media (orientation:portrait){.joy{bottom:calc(14dvw + 80px);left:5dvw}}
+@media (any-pointer:coarse), (pointer:coarse){#ui.versus .joy{display:block}.hint{display:none}.vsback{display:none}}
+@media (orientation:portrait){.joy{bottom:calc(14dvw + 80px + env(safe-area-inset-bottom));left:5dvw}}
 @media (orientation:landscape) and (max-width:640px){.joy{width:20dvw;height:20dvw;left:3dvw}}
 @media (prefers-reduced-motion:reduce){#ui *,.wipe{transition-duration:.01s!important;animation-duration:.01s!important}}
 `;
@@ -188,7 +189,7 @@ export function createUI({ portraits }) {
         <button data-act="prev"><span class="kc">◀</span><span class="kc">▶</span>Select</button>
       </div>
     </div>
-    <div class="vs">
+    <div class="vs" inert>
       <div class="plate l" id="vsl" style="--c:var(--p1)"><em>P1</em><b></b><span></span></div>
       <div class="plate r" id="vsr" style="--c:var(--p2)"><em>P2</em><b></b><span></span></div>
       <div class="hint">WASD move (shift-lock) · 1-4 skills · J attack · F awaken · Esc menu</div>
@@ -231,6 +232,7 @@ export function createUI({ portraits }) {
     const rail = $('#rail');
     rail.style.transform = `translateX(${-(t.offsetLeft + t.offsetWidth / 2)}px)`;
   }
+  let panelTimer;
   function setHover(id, silent) {
     if (!byId(id)) return;
     const changed = id !== S.hover;
@@ -241,7 +243,7 @@ export function createUI({ portraits }) {
     $('#tname').textContent = c.name;
     const d1 = $('#d1'); d1.classList.add('on'); d1.querySelector('img').src = portraits[id] || '';
     const p = $('#panel');
-    if (changed || !p.innerHTML) { p.classList.add('swap'); setTimeout(() => { renderPanel(c); p.classList.remove('swap'); }, changed ? 190 : 0); }
+    if (changed || !p.innerHTML) { clearTimeout(panelTimer); p.classList.add('swap'); panelTimer=setTimeout(() => { renderPanel(c); p.classList.remove('swap'); }, changed ? 190 : 0); }
     if (changed && !silent) api.onHover(id);
   }
   function setPlayer(n, takenId) {
@@ -266,6 +268,7 @@ export function createUI({ portraits }) {
   function random() { const a = available(); setHover(a[Math.floor(Math.random() * a.length)]); }
 
   root.querySelectorAll('.prompts button').forEach(b => b.addEventListener('click', () => {
+    if(S.busy || S.mode!=='select')return;
     const a = b.dataset.act; a === 'confirm' ? confirm() : a === 'back' ? back() : a === 'random' ? random() : step(1);
   }));
   tiles.forEach(t => { if (t.dataset.id) t.addEventListener('click', () => {
@@ -273,16 +276,22 @@ export function createUI({ portraits }) {
     if (S.hover === t.dataset.id) confirm(); else setHover(t.dataset.id);
   }); });
   $('#vsback').addEventListener('click', back);
-  { const j = $('#joy'), k = $('#joyk'); let id = null;
-    const set = (e) => { const r = j.getBoundingClientRect(), R = r.width / 2;
-      let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R); const d = Math.hypot(dx, dy) || 1, m = Math.min(d, R) / d;
-      dx *= m; dy *= m; k.style.transform = `translate(${dx}px,${dy}px)`; window.__joy = { x: dx / R, y: -dy / R }; };
-    const end = () => { id = null; k.style.transform = ''; window.__joy = { x: 0, y: 0 }; };
-    j.addEventListener('pointerdown', e => { if(id!==null)return; id = e.pointerId; j.setPointerCapture(id); set(e); });
-    j.addEventListener('pointermove', e => { if (e.pointerId === id) set(e); });
-    for(const k of ['pointerup','pointercancel','lostpointercapture']) j.addEventListener(k,e=>{if(e.pointerId===id)end();});
-    addEventListener('blur',end); addEventListener('resize',end); }
+  const pad=$('#joy'),knob=$('#joyk');
+  const joy=window.__joy={x:0,y:0};
+  function steer(e){
+    const r=pad.getBoundingClientRect(),radius=r.width/2;
+    if(!radius)return;
+    const dx=e.clientX-r.left-radius,dy=e.clientY-r.top-r.height/2;
+    const d=Math.hypot(dx,dy),length=Math.min(radius,d);
+    const gain=Math.max(0,(length/radius-.09)/.91)/(d||1);
+    joy.x=dx*gain;joy.y=-dy*gain;
+    knob.style.transform=`translate(${joy.x*radius*.66}px,${-joy.y*radius*.66}px)`;
+  }
+  bindPress(pad,steer,()=>{joy.x=joy.y=0;knob.style.transform='';},steer);
+  // Browser toolbar resizes must not discard the finger currently steering.
+  screen.orientation?.addEventListener?.('change',()=>resetPointers());
   addEventListener('keydown', e => {
+    if(S.busy)return;
     if (e.repeat && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const k = e.key;
     if (S.mode === 'select') {
@@ -298,7 +307,11 @@ export function createUI({ portraits }) {
   return Object.assign(api, {
     show() { requestAnimationFrame(() => { root.classList.add('on'); centerRail(); }); },
     setHover, setPlayer, state: S,
-    mode(m) { S.mode = m; root.classList.toggle('versus', m === 'versus'); if (m === 'select') setTimeout(centerRail, 30); },
+    mode(m) {
+      resetPointers();
+      $('#sel').inert=m!=='select';
+      $('.vs').inert=m!=='versus';
+      S.mode = m; root.classList.toggle('versus', m === 'versus'); if (m === 'select') setTimeout(centerRail, 30); },
     showVersus(p1, p2) {
       const a = byId(p1), b = byId(p2);
       $('#vsl b').textContent = a.name; $('#vsl span').textContent = a.epithet;
@@ -306,9 +319,10 @@ export function createUI({ portraits }) {
     },
     /** slash-wipe transition; `mid` runs while the screen is fully covered */
     wipe(mid) {
+      if(S.busy)return;
       S.busy = true; wipeEl.className = 'wipe snap'; void wipeEl.offsetWidth;
       wipeEl.className = 'wipe in';
-      setTimeout(() => { mid(); wipeEl.className = 'wipe in snap'; void wipeEl.offsetWidth; wipeEl.className = 'wipe out'; setTimeout(() => { wipeEl.className = 'wipe snap'; S.busy = false; }, 560); }, 540);
+      setTimeout(() => { mid(); wipeEl.className = 'wipe in snap'; void wipeEl.offsetWidth; wipeEl.className = 'wipe out'; S.busy=false; setTimeout(() => { if(!S.busy)wipeEl.className = 'wipe snap'; }, 560); }, 540);
     },
   });
 }

@@ -78,7 +78,7 @@ with sync_playwright() as pw:
     assert ev("p.hp<3000 && p.act.kind==='skill' && !p.air && !p.kv.length()")
     ev("start('gon',6);cast(0);tick(20);cast(2);tick(33);cast(3);tick(64)")
     print('rod route',ev('[p.chain,enemy.hp,p.aw]'))
-    assert ev('p.chain===3 && enemy.hp<.8*enemy.max')
+    assert ev('p.chain===3 && enemy.hp<.84*enemy.max')
     for who,slot in [('goku',1),('garou',1),('miku',1),('gon',2)]:
         ev("id=>start(id,1.5)",who)
         ev(f"c.basic();tick(12);cast({slot});for(let n=0;n<100&&!p.act?.connected;n++)tick(1)")
@@ -91,7 +91,7 @@ with sync_playwright() as pw:
     ev("start('goku',1.4);c.basic();tick(12);c.basic();tick(16);c.basic();tick(20);cast(1);tick(154)")
     pct=ev('1-enemy.hp/enemy.max')
     print('Goku combo',pct)
-    assert .35<=pct<=.55
+    assert .29<=pct<=.34
     ev("start('miku',16);cast(0);tick(5);cast(1);tick(36)")
     assert ev('p.act?.skillIdx===0 && enemy.hp===enemy.max')
     ev("tick(40)")

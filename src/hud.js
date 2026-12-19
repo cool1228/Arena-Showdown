@@ -1,3 +1,4 @@
+import {bindPress,resetPointers} from './pointers.js';
 /* In-match HUD: health bars, battleground-style skill cluster (4 skills + basic attack), awakening bar, damage numbers, KO banner. */
 
 const I = {
@@ -22,6 +23,8 @@ const CSS = `
 body.combatHidden #ui.versus .joy{display:none}
 #hud.on{opacity:1}
 #hud *{box-sizing:border-box}
+#hud button{touch-action:none}
+#hud:not(.on) *,.ban:not(.on) *{pointer-events:none!important}
 /* health */
 .hp{position:absolute;top:max(10px,env(safe-area-inset-top));width:var(--bw)}
 .hp.l{left:max(14px,env(safe-area-inset-left))}.hp.r{right:max(14px,env(safe-area-inset-right));text-align:right}
@@ -135,7 +138,7 @@ body.roundEnded #ui.versus .joy,body.roundEnded #hud .act,body.roundEnded #bpm{v
 
 export function createHud(cb = {}) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-  const root = document.createElement('div'); root.id = 'hud';
+  const root = document.createElement('div'); root.id = 'hud';root.inert=true;
   root.innerHTML = `
     <div class="hp l" id="hpl" style="--c:var(--p1)"><div class="who"><em>P1</em><b></b><span class="wins"><i></i><i></i></span></div><div class="bar"><div class="chip"></div><div class="fill"></div></div><div class="num"></div></div>
     <div class="hp r" id="hpr" style="--c:var(--p2)"><div class="who"><em>P2</em><b></b><span class="wins"><i></i><i></i></span></div><div class="bar"><div class="chip"></div><div class="fill"></div></div><div class="num"></div></div>
@@ -154,43 +157,31 @@ export function createHud(cb = {}) {
   for (const k of ['p1', 'p2']) { const e = hp[k].el; Object.assign(hp[k], { fill: e.querySelector('.fill'), chip: e.querySelector('.chip'), num: e.querySelector('.num'), name: e.querySelector('b'), last: 1 }); }
   const mine=root.querySelector('.mine');
   const dash=root.querySelector('.dash');
-  dash.onpointerdown=e=>{e.preventDefault();cb.onDash();};
-  mine.onclick=()=>cb.onMine();
+  bindPress(dash,()=>cb.onDash());
+  bindPress(mine,()=>cb.onMine());
   const awk = $('#awk'), awkF = awk.querySelector('.f'), awkS = awk.querySelector('span');
   let awkMode = '';
 
   $('#mn').addEventListener('click', () => cb.onMenu && cb.onMenu());
-  awk.addEventListener('pointerdown', e => { e.preventDefault(); cb.onAwaken && cb.onAwaken(); });
+  bindPress(awk,()=>cb.onAwaken());
 
   function build(skills) {
-    const row = $('#row'); row.innerHTML = ''; S.sk = []; S.cache = [];
+    const row = $('#row'); resetPointers(row); row.innerHTML = ''; S.sk = []; S.cache = [];
     skills.forEach((s, i) => {
       const b = document.createElement('button'); b.className = 'sk ready'; b.setAttribute('aria-label', s.name);
       b.innerHTML = `${ico(s.icon)}<span class="kc">${i + 1}</span><span class="nm">${s.short || s.name}</span><div class="chg"></div><div class="cdv"></div><div class="cdt"></div>`;
-      const down = e => { e.preventDefault(); b.setPointerCapture && b.setPointerCapture(e.pointerId); b.classList.add('press'); cb.onSkillDown && cb.onSkillDown(i); };
-      const up = e => { b.classList.remove('press'); cb.onSkillUp && cb.onSkillUp(i); };
-      b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
-      b.addEventListener('contextmenu', e => e.preventDefault());
+      bindPress(b,()=>cb.onSkillDown(i),()=>cb.onSkillUp(i));
       row.appendChild(b);
       S.sk.push({ el: b, cdv: b.querySelector('.cdv'), cdt: b.querySelector('.cdt'), chg: b.querySelector('.chg') });
       S.cache.push({ f: -1, t: '', hold: false });
     });
     const guard=document.createElement('button');
     guard.className='sk guard'; guard.innerHTML='GUARD<br>B';
-    guard.onpointerdown=e=>{
-      e.preventDefault();guard.setPointerCapture(e.pointerId);
-      guard.classList.add('press');cb.onGuard(true);
-    };
-    guard.onpointercancel=guard.onlostpointercapture=guard.onpointerup=()=>{
-      guard.classList.remove('press');cb.onGuard(false);
-    };
-    guard.oncontextmenu=e=>e.preventDefault();
+    bindPress(guard,()=>cb.onGuard(true),()=>cb.onGuard(false));
     row.appendChild(guard);
     const bb = document.createElement('button'); bb.className = 'sk basic'; bb.setAttribute('aria-label', 'Attack');
     bb.innerHTML = `${ico('basic')}<span class="kc" style="right:50%;transform:translateX(50%);top:6px">J</span>`;
-    bb.addEventListener('pointerdown', e => { e.preventDefault(); bb.classList.add('press'); cb.onBasic && cb.onBasic(); });
-    const bu = () => bb.classList.remove('press'); bb.addEventListener('pointerup', bu); bb.addEventListener('pointercancel', bu);
-    bb.addEventListener('contextmenu', e => e.preventDefault());
+    bindPress(bb,()=>cb.onBasic());
     row.appendChild(bb); S.basic = bb;
   }
 
@@ -208,7 +199,7 @@ export function createHud(cb = {}) {
         [...row.children].forEach((pip,i)=>pip.classList.toggle('won',i<wins[side]));
       }
     },
-    show(on) { document.body.classList.toggle('combatHidden',!on); root.classList.toggle('on', !!on); },
+    show(on) { if(!on)resetPointers();root.inert=!on; document.body.classList.toggle('combatHidden',!on); root.classList.toggle('on', !!on); },
     dash(seconds){
       const label=seconds>0?seconds.toFixed(1):'DASH · Q';
       if(dash.textContent!==label){dash.textContent=label;dash.disabled=seconds>0;}
@@ -232,7 +223,8 @@ export function createHud(cb = {}) {
     },
     setHP(side, cur, max, silent) {
       const h = hp[side], f = Math.max(0, cur / max);
-      if(!silent && h.last===f)return;
+      if(!silent && h.last===f && h.max===max)return;
+      h.max=max;
       h.fill.style.transform = `scaleX(${f})`; h.chip.style.transform = `scaleX(${f < h.last || silent ? Math.max(f, silent ? f : h.last) : f})`;
       if (silent) h.chip.style.transform = `scaleX(${f})`; else requestAnimationFrame(() => { h.chip.style.transform = `scaleX(${f})`; });
       h.num.textContent = `${Math.ceil(Math.max(0, cur)).toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`;
@@ -268,7 +260,7 @@ export function createHud(cb = {}) {
       const f = $('#flash'); f.style.background = color; f.style.transition = 'none'; f.style.opacity = a * 0.55; void f.offsetWidth; f.style.transition = 'opacity .35s'; f.style.opacity = 0;
     },
     banner(title, sub, actions = [], color) {
-      document.body.classList.add('roundEnded');
+      resetPointers();document.body.classList.add('roundEnded');
       const b = $('#ban'); b.style.setProperty('--bc', color || '#5fe3ff');
       b.classList.toggle('burnout',title==='BURNOUT');
       b.querySelector('.bt').textContent = title; b.querySelector('.bs').textContent = sub || '';

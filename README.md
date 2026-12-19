@@ -21,7 +21,7 @@ Select your fighter and the CPU opponent with A/D or arrow keys and Enter. Touch
 
 The arena has 2.25 times its previous surface area. Spawns are 6.9 metres apart. A dash covers up to 3.65 metres in 235 ms, has 105 ms of startup invulnerability and recharges in 1.65 seconds (2.5 for Miku). The dash keeps its initial world heading while the camera tracks the opponent. Without directional input it goes forward. Dash cancels basic attacks and specials that have landed. Each third basic attack launches. Tap again during recovery for the next link, or cancel into a skill.
 
-G also guards unless Miku has a full Awakening meter. A guard covers the front and slows movement. Rear strikes, slams, Nuclear Fission and Spirit Bomb bypass it. Garou's Water Stream has a separate counter window. The mine arms after 450 ms, triggers within 1.5 world units of a grounded opponent, expires after 6 seconds and recharges in 10 seconds. It is a separate tactical action for the human player.
+Knocked-down fighters are protected from landing through stand-up, with about a third of a second to escape afterward. Attack or dash to release guard. G also guards unless Miku has a full Awakening meter. A guard covers the front and slows movement. Rear strikes, slams, Nuclear Fission and Spirit Bomb bypass it. Garou's Water Stream has a separate counter window. The mine arms after 450 ms, triggers within 1.5 world units of a grounded opponent, expires after 6 seconds and recharges in 10 seconds. It is a separate tactical action for the human player.
 
 | Slot | Goku | Cosmic Garou |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ Win two rounds to take the match. A gold diamond marks each win. A KO ends the r
 | Hatsune Miku | 5,000 | 140 | Virtual Diva |
 | Gon Freecss | 12,500 | 100 | Adult Gon |
 
-Hits award 68 points per opposing base health bar removed and 52 points per own base health bar lost. Overkill, blocked hits and idle time earn nothing. Charge pauses during Awakening. Damage uses a 1.7× baseline buff with an additional multiplier of base HP ÷ 15,000 for defenders above 15,000 HP. This keeps combos effective against Goku and Garou while leaving smaller health pools vulnerable. Try three basics into Meteor Combination.
+Hits award 68 points per opposing base health bar removed and 52 points per own base health bar lost. Overkill, blocked hits and idle time earn nothing. Charge pauses during Awakening. Damage uses a 1.24× baseline multiplier with an additional multiplier of base HP ÷ 15,000 for defenders above 15,000 HP. This keeps combos effective against Goku and Garou while leaving smaller health pools vulnerable. Try three basics into Meteor Combination.
 
 Press **F** at full charge or tap the meter while grounded and free to act. Each Awakening lasts 24 seconds of game time. The active bar counts down seconds. All four slots start ready. Goku, Garou and Miku gain 1,000 current and maximum HP on activation. When their timer expires, base skills and normal maximum HP return and excess HP is capped.
 
@@ -74,7 +74,7 @@ Miku has 5,000 HP and walks at 4.35 metres per second without a sprint modifier.
 | 1 | Melody Pulse | 7 s | Stuns on contact. Splits into three at five BPM and becomes a piercing arena beam in Encore. |
 | 2 | Encore Baton Rush | 9 s | Advances with a spinning staff, draws in the target and earns two BPM. |
 | 3 | High-Note Vortex | 9 s | Carries the opponent upward through four hits and launches them. |
-| 4 | Beat Drop Slam | 11 s | Bounces grounded opponents and earns a BPM even against guard. |
+| 4 | Beat Drop Slam | 11 s | Bounces standing opponents and earns a BPM even against guard. |
 
 Each connecting special earns one BPM unless specified otherwise. Each stack adds 5% attack speed, reach and damage. Ten stacks trigger eight seconds of Encore Overdrive with no cooldowns or chain limit. The meter resets when Encore expires. A hard knockdown or guard break removes three stacks and ends Encore early. The regular Awakening meter is independent.
 
@@ -99,7 +99,7 @@ Goku and Garou’s Ultimate actions are in `src/awakenedMoves.js` and their aura
 
 ## Build and check
 
-Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py`, `python3 test/miku.py`, `python3 test/diva.py`, `python3 test/match.py` and `python3 test/hunter.py`. The tests use the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. These checks do not benchmark frame rate.
+Run `npm install` and `npm run build` after editing the JavaScript. For the browser smoke test, install Python Playwright and Chromium, start the server, and run `python3 test/play.py`, `python3 test/miku.py`, `python3 test/diva.py`, `python3 test/match.py`, `python3 test/hunter.py` and `python3 test/controls.py`. The tests use the real WebGL renderer and a controlled simulation clock. Set `ARENA_URL` to change the server URL and `SHOTS` to an existing directory to save rendered samples. These checks do not benchmark frame rate.
 
 ## Reuse the effects
 

@@ -84,7 +84,7 @@ with sync_playwright() as pw:
     print('block',ev('[p.bpm,enemy.hp,enemy.blocking]'))
     assert ev("p.bpm===1 && enemy.hp===enemy.max")
     ev("start('miku',1.5);enemy.lying=true;enemy.inv=2;c.skillDown(3);tick(33)")
-    assert ev("enemy.air>0 && !enemy.lying && p.bpm===1")
+    assert ev("!enemy.air && enemy.lying && !p.bpm && enemy.hp===enemy.max")
     ev("start('miku',2);c.basic();tick(5);c.skillDown(2);tick(2)")
     assert ev('p.act.skillIdx===2')
     ev("d.game.p1='garou';d.game.p2='miku';d.startPlay();tick(90)")

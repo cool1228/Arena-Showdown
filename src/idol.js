@@ -59,7 +59,6 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
     audio.chord(slot);
     function strike(amount,finish=false){
       const bounce=finish && (slot===2 || slot===3);
-      if(slot===3 && foe.lying){foe.inv=0;foe.lying=false;foe.juggle=false;}
       const result=hit(f,foe,{dmg:amount,kind:bounce?'launch':'light',
         up:bounce?6.9:0,kb:bounce?.46:0,dir,melee:slot===1 || slot===2,
         breakGuard:over,stun:finish?.54:.33,color:tint,hs:finish?.05:.032});
@@ -132,7 +131,7 @@ export function idolSkills({play,oppOf,moveBy,hit,fx,audio,camFx,onCancel,ground
           fx.music.burst(at,rising?up:forward,7);
           if(gap<2.35*size && !foe.dead) caught=strike(final?490:195,final);
         }
-        if(caught && !foe.adult && !(rising && count===4)){
+        if(caught && !foe.adult && !foe.lying && !foe.inv && !(rising && count===4)){
           const diff=dir.clone().multiplyScalar(1.27).sub(rel).multiplyScalar(1-Math.exp(-28*f.dt));
           moveBy(foe,diff.x,diff.y);
           foe.vy=0;foe.air=rising?f.air*.67:0;

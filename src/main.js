@@ -1,3 +1,4 @@
+import {resetPointers} from './pointers.js';
 import {baseHunter,hunterModel,hunterVisuals,hunterShot} from './hunterRig.js';
 import {createStage,directIntro} from './stage.js';
 import {prepareIdol,createPerformer} from './mikuRig.js';
@@ -880,6 +881,7 @@ const fighters = { gon:gonC, miku:mikuC,goku: gokuC, garou: garouC };
 
 /** Reset both fighters for a match: P1 near the camera side, P2 across the platform, facing each other. */
 function startPlay(nextRound=false) {
+  resetPointers();keys.clear();dragId=null;
   setHunterRig(null);
   const a = rigs[game.p1], b = rigs[game.p2];
   a.anchor.set(0, 3.45); b.anchor.set(0, -3.45);
@@ -940,7 +942,10 @@ let combat;
 let dragId = null, dragX = 0;
 addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('button,.joy,.ban,#panel,.strip')) return; if (!combat || !combat.active) return; dragId = e.pointerId; dragX = e.clientX; });
 addEventListener('pointermove', e => { if (e.pointerId === dragId) { camFx.drag += (e.clientX - dragX) * 0.006; dragX = e.clientX; } });
-addEventListener('pointerup', e => { if (e.pointerId === dragId) dragId = null; });
+for(const type of ['pointerup','pointercancel','lostpointercapture']){
+  addEventListener(type,e=>{if(e.pointerId===dragId)dragId=null;});
+}
+document.addEventListener('visibilitychange',()=>{keys.clear();dragId=null;});
 const hud = createHud({
   onSkillDown: i => combat.skillDown(i), onSkillUp: i => combat.skillUp(i), onBasic: () => combat.basic(), onGuard:on=>combat.guard(on), onDash:()=>combat.dash(), onMine:()=>combat.plant(), onAwaken: () => combat.awaken(), onMenu: () => ui.onVersusBack(),
 });
@@ -975,7 +980,12 @@ ui.onBack = () => {
   if (game.player === 2) { const was = game.p1; game.p1 = null; game.player = 1; ui.setPlayer(1, null); ui.setHover(was); game.hover = was; }
 };
 ui.onVersusBack = () => {
-  ui.wipe(() => { goHome(); ui.mode('select'); game.stage = 'select'; game.player = 2; game.hover = game.p2; game.p2 = null; ui.setPlayer(2, game.p1); ui.setHover(game.hover, true); camState.snap = 'select'; });
+  ui.wipe(()=>{
+    goHome();keys.clear();dragId=null;
+    Object.assign(game,{stage:'select',player:1,p1:null,p2:null,hover:'goku'});
+    ui.mode('select');ui.setPlayer(1,null);ui.setHover(game.hover,true);
+    camState.snap='select';
+  });
 };
 ui.setPlayer(1, null);
 if (game.stage === 'versus') { game.p1 = Q.get('p1') || 'goku'; game.p2 = Q.get('p2') || otherOf(game.p1); startPlay(); ui.showVersus(game.p1, game.p2); ui.mode('versus'); }

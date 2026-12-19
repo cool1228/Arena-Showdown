@@ -109,6 +109,6 @@ with sync_playwright() as pw:
     ev("start('goku');ko(p,enemy);nextRound();ko(p,enemy);tick(126)")
     page.locator('.ba button').last.click()
     page.wait_for_function("d.game.stage==='select'")
-    assert ev("!c.active")
+    assert ev("!c.active && d.game.player===1 && !d.game.p1 && !d.game.p2 && d.game.hover==='goku'")
     assert not errors
     print('PASS')
