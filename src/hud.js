@@ -126,6 +126,7 @@ body.roundEnded #ui.versus .joy,body.roundEnded #hud .act,body.roundEnded #bpm{v
 .act .tools{display:flex;width:100%;gap:9px;align-items:center}
 .tools .awk{width:auto;flex:1;min-height:26px}
 .tools .dash,.tools .mine{min-height:32px;width:23%;pointer-events:auto;touch-action:none;cursor:pointer;transform:skewX(-12deg);border:1px solid var(--cy);background:#091726ee;color:#abf6ff;font:700 11px Rajdhani,sans-serif;letter-spacing:.08em}
+.tools .dash.escape{color:#fff;border-color:#ffd35b;background:#734414}
 .tools .dash:disabled,.tools .mine:disabled{color:#a2afbd;border-color:#647890}
 .act .guard{border-color:#79dcff;font-weight:700;letter-spacing:.06em;font-size:clamp(9px,1.4dvw,12px);touch-action:none}
 .guard.press{background:#195879;box-shadow:inset 0 0 18px #5adfff66}
@@ -200,8 +201,11 @@ export function createHud(cb = {}) {
       }
     },
     show(on) { if(!on)resetPointers();root.inert=!on; document.body.classList.toggle('combatHidden',!on); root.classList.toggle('on', !!on); },
-    dash(seconds){
-      const label=seconds>0?seconds.toFixed(1):'DASH · Q';
+    dash(seconds,recover,escapeCD){
+      if(recover)seconds=escapeCD;
+      const label=recover?(seconds>0?'ESC '+Math.ceil(seconds)+'s':'ESCAPE') :
+        seconds>0?seconds.toFixed(1):'DASH · Q';
+      dash.classList.toggle('escape',recover && !seconds);
       if(dash.textContent!==label){dash.textContent=label;dash.disabled=seconds>0;}
     },
     setSkills(skills,active){$('#act').classList.toggle('ultimate',active);build(skills);},

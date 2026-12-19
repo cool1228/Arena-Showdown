@@ -43,7 +43,7 @@ with sync_playwright() as pw:
       window.wake=(id,gap)=>{start(id,gap);p.aw=p.required;c.awaken();tick(42)};
     }""")
     ev("start('goku',6.9);tick(150)")
-    assert ev("p.max===45600 && enemy.max===42300 && p.aw===0 && !enemy.aw")
+    assert ev("p.max===15000 && enemy.max===15000 && p.aw===0 && !enemy.aw")
     ev("ko(p,enemy);tick(14)")
     print('KO',ev('[p.aw,enemy.aw,c.state.wins]'))
     assert ev("p.aw===68 && enemy.aw===52 && c.state.wins.p1===1 && c.state.round===1")
@@ -63,7 +63,7 @@ with sync_playwright() as pw:
     ev("ko(enemy,p);nextRound();ko(enemy,p);tick(125)")
     assert ev("c.state.over && c.state.wins.p2===2 && c.state.round===2 && document.querySelector('.bt').textContent==='DEFEAT'")
     ev("start('miku');p.aw=100;c.awaken();tick(4)")
-    assert ev("p.required===140 && p.max===5000 && p.intro==null && p.aw===100")
+    assert ev("p.required===140 && p.max===10000 && p.intro==null && p.aw===100")
     for who in ['goku','garou']:
         for i in range(4):
             gap=1.6 if who=='goku' and i==2 else 5

@@ -57,7 +57,7 @@ with sync_playwright() as pw:
         ev(f'tick({n})')
         print('intro',ev('[p.intro,p.awT,p.inv,enemy.r.anchor.y,d.camera.position.toArray()]'))
         render('intro'+str(i))
-    assert ev('!p.intro && p.awT>23 && enemy.hp===hp && enemy.r.anchor.y<0 && p.hp===6000')
+    assert ev('!p.intro && p.awT>23 && enemy.hp===hp && enemy.r.anchor.y<0 && p.hp===11000')
     assert not errors
     assert ev("p.ultimate && document.querySelector('#row button').getAttribute('aria-label')==='World is Mine'")
     ev('tick(1450)')
@@ -97,7 +97,7 @@ with sync_playwright() as pw:
         print('slot',slot,ev('[enemy.max-enemy.hp,p.act?.kind,p.air,p.bpm,enemy.domainSlow]'))
         assert ev('enemy.hp<enemy.max && !p.act && !p.air && !enemy.domainSlow')
     ev("wake();c.skillDown(2);tick(74)")
-    assert ev('!p.counter && p.hp===6000')
+    assert ev('!p.counter && p.hp===11000')
     ev("wake();c.skillDown(3);tick(44);enemy.visible=false;tick(25)")
     assert ev('!p.laser.contact && enemy.hp===enemy.max && p.laser.aim.dot(d.camera.getWorldDirection(new d.THREE.Vector3()))>.99')
     ev("start('miku',3);tick(5)")
